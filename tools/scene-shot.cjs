@@ -97,7 +97,9 @@ async function main() {
   if (minIntro === null) {
     await sleep(waitMs);
   } else {
-    const until = Date.now() + Math.max(waitMs, 20000);
+    // 等当前场景的几何真的上传完（不只 mount 成功）—— 地图 4 MB，
+    // mount 成功不等于已经能画。
+    const until = Date.now() + Math.max(waitMs, 30000);
     for (;;) {
       const probe = await send('Runtime.evaluate', {
         expression: 'JSON.stringify(window.__marScene && window.__marScene.debug ? window.__marScene.debug() : null)',
@@ -106,12 +108,36 @@ async function main() {
       const raw = probe && probe.result && probe.result.value;
       let d = null;
       try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
-      if (d && d.mounted) break;
-      if (Date.now() > until) throw new Error('engine never mounted');
+      if (d && d.mounted && d.loaded && d.loaded.indexOf(d.place) >= 0) break;
+      if (Date.now() > until) throw new Error('engine never loaded the scene');
       await sleep(80);
     }
-    await send('Runtime.evaluate', { expression: 'window.__marScene.setPlace("planet")' });
+    // 重新起算进入动画，这样每一拍都抓得准。
+    // ?delay=ms：先写 introDelay，再 setPlace，用来验证"推迟进场"的分支。
+    const delayParam = new URL(url).searchParams.get('delay');
+    if (delayParam) {
+      await send('Runtime.evaluate', {
+        expression: 'window.__marScene.setOption("introDelay",' + (Number(delayParam) || 0) + ')',
+      });
+    }
+    await send('Runtime.evaluate', {
+      expression: 'window.__marScene.setPlace(window.__marScene.debug().place)',
+    });
     await sleep(Math.max(0, Math.round(minIntro * 1000)));
+    // ?pan=dx,dy：在真实事件通道上走一遍"左右键同按 → 平移"，用于核对。
+    const pan = new URL(url).searchParams.get('pan');
+    if (pan) {
+      const [px, py] = pan.split(',').map(Number);
+      await send('Runtime.evaluate', {
+        expression: '(function(){var x=800,y=500;' +
+          'function E(t,e){return new PointerEvent(t,Object.assign({bubbles:true,cancelable:true,clientX:x,clientY:y},e));}' +
+          "document.dispatchEvent(E('pointerdown',{button:0,buttons:3}));" +
+          'x+=' + (px || 0) + ';y+=' + (py || 0) + ';' +
+          "document.dispatchEvent(E('pointermove',{buttons:3}));" +
+          "document.dispatchEvent(E('pointerup',{button:0,buttons:0}));})()",
+      });
+      await sleep(150);
+    }
   }
 
   const stats = await send('Runtime.evaluate', {

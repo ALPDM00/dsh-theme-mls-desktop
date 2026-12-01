@@ -232,7 +232,17 @@ const runThink    = read('src/run/think-anim1.js');
 
 // TAU CETI IV 场景背景的 WebGL 引擎（src/scene/engine-scene.js）。几何数据**不在**
 // 这里 —— 它在 assets/scene/*.msc.gz，由宿主路由按需发出（见 index.js）。
+// POI / 子区域坐标很小（几十 KB），直接内联进 payload，客户端不用再发一次请求。
 const sceneEngine = read('src/scene/engine-scene.js');
+const poiPath = path.join(root, 'assets', 'scene', 'POI.json');
+if (!fs.existsSync(poiPath)) {
+  console.error('[build] missing assets/scene/POI.json — run `node tools/build-poi.cjs`');
+  process.exit(1);
+}
+const scenePoi = JSON.parse(fs.readFileSync(poiPath, 'utf8'));
+//  跑者 / UESC 的路线数据（assets/scene/PATHS.json）暂时不加载：2026-11-29 用户
+//  要求"先取消跑者和 UESC 部队，地图上只需要不会动的图标"。生成工具与资产保留，
+//  以后要恢复时把 paths 重新塞回 scenePayload 即可。
 
 const imgAssets = {
   __IMG_BLUE_B64__:   path.join(root, 'assets', 'boot', 'blue-pixel.png'),
@@ -287,7 +297,7 @@ const dotPayload = { engine: dotEngine + '\n;\n' + runThink };
 // TAU CETI IV 场景背景：只有引擎源码走 payload。几何数据（assets/scene/*.msc.gz，
 // 几 MB）由宿主路由 /dsh-mls-scene/*.msc 按需发出 —— 塞进 client.js 会变成一个
 // 十几 MB 的 base64 字符串（计划书 §5 的理由）。
-const scenePayload = { engine: sceneEngine };
+const scenePayload = { engine: sceneEngine, poi: scenePoi };
 
 // ---- 3) assemble -----------------------------------------------------------
 if (tpl.indexOf('__MARATYPE_BASE64__') === -1) {

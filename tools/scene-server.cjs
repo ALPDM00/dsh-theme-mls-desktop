@@ -41,7 +41,27 @@ const server = http.createServer((req, res) => {
   if (url === '/src/scene/engine-scene.js') {
     return send(res, 200, MIME['.js'], fs.readFileSync(path.join(ROOT, 'src', 'scene', 'engine-scene.js')));
   }
-  const m = /^\/dsh-mls-scene\/([a-z]+)\.msc$/.exec(url);
+  if (url === '/poi.json') {
+    return send(res, 200, 'application/json', fs.readFileSync(path.join(ROOT, 'assets', 'scene', 'POI.json')));
+  }
+  if (url === '/wipe-test.html') {
+    return send(res, 200, MIME['.html'], fs.readFileSync(path.join(__dirname, 'wipe-test.html')));
+  }
+  if (url === '/harness.html') {
+    return send(res, 200, MIME['.html'], fs.readFileSync(path.join(__dirname, 'client-harness.html')));
+  }
+  if (url === '/client.js') {
+    return send(res, 200, MIME['.js'], fs.readFileSync(path.join(ROOT, 'client.js')));
+  }
+  if (url === '/paths.json') {
+    return send(res, 200, 'application/json', fs.readFileSync(path.join(ROOT, 'assets', 'scene', 'PATHS.json')));
+  }
+  if (url === '/dsh-mls-scene/wipe.webm') {
+    const buf = fs.readFileSync(path.join(ROOT, 'assets', 'scene', 'wipe.webm'));
+    res.writeHead(200, { 'Content-Type': 'video/webm', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+    return res.end(buf);
+  }
+  const m = /^\/dsh-mls-scene\/([a-z_]+)\.msc$/.exec(url);
   if (m) {
     const name = m[1];
     let buf = cache.get(name);

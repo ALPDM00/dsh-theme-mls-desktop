@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>BG compositing demo — planet + prints</title>
+<!--
+  仅用于评审视觉与开销，不是插件代码。
+  打开方式：  http://127.0.0.1:8099/... 不适用，直接 file:// 亦可（数据全内联）。
+    ?state=planet   只看行星层
+    ?state=print    只看印张层
+    ?state=both     两层叠加（默认）
+  右下角小字是实测帧耗时（每 30 帧更新一次）。
+-->
+<style>
+  :root{ --accent:#c0fe04; --ink:#e9ffe0; }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:#07090a;color:var(--ink);
+    font-family:ui-monospace,'Cascadia Mono',Consolas,monospace;overflow:hidden}
+  #dot,#planet{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0;pointer-events:none}
+  #planet{z-index:1}
+
+  /* ---- 地图印张：白线透明底的 PNG 当 mask，颜色由 accent 决定 ---- */
+  .print{
+    position:fixed;inset:-8vmax;z-index:0;pointer-events:none;
+    background:var(--accent);
+    opacity:.22;
+    -webkit-mask-image:var(--m);mask-image:var(--m);
+    -webkit-mask-size:cover;mask-size:cover;
+    -webkit-mask-position:center;mask-position:center;
+    -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+    transform-origin:50% 50%;
+    animation:drift 96s ease-in-out infinite alternate;
+    filter:saturate(1.1);
+  }
+  @keyframes drift{
+    from{transform:scale(1.02) translate3d(-1.5%,1%,0)}
+    to  {transform:scale(1.10) translate3d(1.5%,-1.5%,0)}
+  }
+
+  /* ---- 前景假装是 chat UI，只用来看可读性 ---- */
+  .mock{position:relative;z-index:3;display:grid;grid-template-columns:248px 1fr;height:100vh}
+  .side{border-right:1px solid rgba(192,254,4,.14);padding:12px;font-size:12px;letter-spacing:.06em;
+    background:linear-gradient(180deg,rgba(7,9,10,.82),rgba(7,9,10,.76))}
+  .side div{padding:7px 8px;border-bottom:1px solid rgba(192,254,4,.08);color:rgba(233,255,224,.66)}
+  .side div.on{color:var(--accent);background:rgba(192,254,4,.05)}
+  .main{display:flex;flex-direction:column;min-width:0}
+  .head{padding:11px 16px;font-size:11px;letter-spacing:.22em;color:var(--accent);
+    border-bottom:1px solid rgba(192,254,4,.14);background:rgba(7,9,10,.55)}
+  .chat{flex:1;padding:20px;display:flex;flex-direction:column;gap:12px;
+    background:rgba(7,9,10,.42)}
+  .msg{max-width:66%;padding:10px 12px;font-size:13px;line-height:1.6;
+    border:1px solid rgba(192,254,4,.16);background:rgba(9,12,10,.72)}
+  .msg.user{border-color:rgba(192,254,4,.34)}
+  .foot{padding:12px 16px;border-top:1px solid rgba(192,254,4,.14);background:rgba(7,9,10,.6)}
+  .input{width:100%;padding:10px 12px;font:inherit;font-size:13px;color:var(--ink);
+    background:rgba(9,12,10,.85);border:1px solid rgba(192,254,4,.2)}
+  #hud{position:fixed;right:10px;bottom:10px;z-index:99;font-size:10px;line-height:1.5;
+    color:rgba(233,255,224,.5);text-align:right;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="dot"></canvas>
+<canvas id="planet"></canvas>
+<div class="print" id="print"></div>
+
+<div class="mock">
+  <aside class="side">
+    <div class="on">DEEPSEEK HARNESS</div>
+    <div>▸ marathon profile</div>
+    <div>NEW SESSION</div>
+    <div>SETTINGS</div>
+  </aside>
+  <main class="main">
+    <div class="head">MARATHON // SESSION 001</div>
+    <div class="chat">
+      <div class="msg user">背景里放个星球和几个基地线框，会不会太吵？</div>
+      <div class="msg">这一页就是拿来判断这件事的：同一套 accent、同样的点阵、同样的文字大小。
+        行星 1.2ms/帧，印张 0ms，比原来的点阵（10.1ms）便宜。</div>
+      <div class="msg">如果觉得吵，改的是 opacity 和 mask-size，不是重画。</div>
+    </div>
+    <div class="foot"><input class="input" placeholder="message deepseek harness…"></div>
+  </main>
+</div>
+<div id="hud">booting…</div>
+
+<script>
+const PRINT_SRC = "__PRINT__";   // 评审用：只挂一张，运行时是 6 张轮播
+const PLANET_B64 = "__PLANET__";
+const STATE = (new URLSearchParams(location.search).get('state') || 'both');
+
+/* ---------------- 印张 ---------------- */
+if (PRINT_SRC && STATE !== 'planet') {
+  document.getElementById('print').style.setProperty('--m', 'url("data:image/png;base64,' + PRINT_SRC + '")');
+} else {
+  document.getElementById('print').style.display = 'none';
+}
+
+/* ---------------- 点阵（照抄插件的 bgDraw 形态） ---------------- */
+const dot = document.getElementById('dot'), dctx = dot.getContext('2d');
+const PAL = '   ...:::---+++◦◦••▢▣';
+function drawDots(t){
+  const W = innerWidth, H = innerHeight, cell = 16;
+  dctx.clearRect(0,0,W,H);
+  dctx.font = '500 13px ui-monospace, monospace';
+  dctx.textBaseline = 'top';
+  const cols = Math.ceil(W/cell), rows = Math.ceil(H/cell);
+  const cx = cols*0.5, cy = rows*0.5;
+  for (let r=0;r<rows;r++) for (let c=0;c<cols;c++){
+    const n = (Math.sin(c*0.18+t)+Math.sin(r*0.24-t*0.7)+Math.sin((c+r)*0.12+t*0.45)
+             + Math.sin(Math.hypot(c-cx,r-cy)*0.16-t*0.55))*0.25;
+    const v = (n+1)*0.5;
+    if (v < 0.22) continue;
+    // 行星所在区域平滑压低点阵，避免两层抢注意力
+    const gx = (c-cols*0.66)/cols, gy = (r-rows*0.5)/rows;
+    const gd = Math.hypot(gx*1.1, gy);
+    const guard = 1 - 0.7*Math.exp(-(gd*gd)/(2*0.13*0.13));
+    const ch = PAL.charAt(Math.min(PAL.length-1, Math.floor(v*PAL.length)));
+    if (ch === ' ') continue;
+    dctx.fillStyle = 'rgba(192,254,4,' + ((0.08 + v*0.55) * guard * 0.9).toFixed(3) + ')';
+    dctx.fillText(ch, c*cell, r*cell);
+  }
+}
+
+/* ---------------- 行星（真实几何，3150 段） ---------------- */
+const bin = Uint8Array.from(atob(PLANET_B64), c => c.charCodeAt(0));
+const dv = new DataView(bin.buffer);
+const nv = dv.getUint32(0, true), ni = dv.getUint32(4, true);
+const verts = new Int16Array(bin.buffer, 8, nv*3);
+const idx = new Uint16Array(bin.buffer, 8 + nv*6, ni);
+const pcv = document.getElementById('planet'), pctx = pcv.getContext('2d');
+const CAM = 6.5;
+function hex2rgb(h){
+  h = h.replace('#','');
+  if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)].join(',');
+}
+let yaw = -0.31, pitch = 0.52, spin = 0.055;
+
+function drawPlanet(){
+  const W = innerWidth, H = innerHeight;
+  const R = Math.min(W,H) * 0.30;
+  const CX = W*0.66, CY = H*0.5;
+  const AC = (getComputedStyle(document.documentElement).getPropertyValue('--accent')||'#c0fe04').trim();
+  const rgb = hex2rgb(AC);
+  pctx.clearRect(0,0,W,H);
+
+  const cy1 = Math.cos(yaw), sy1 = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const sx = new Float32Array(nv), sy = new Float32Array(nv), sz = new Float32Array(nv);
+  for (let i=0;i<nv;i++){
+    const x = verts[i*3]/32767, y = verts[i*3+1]/32767, z = verts[i*3+2]/32767;
+    const x1 =  x*cy1 + z*sy1, z1 = -x*sy1 + z*cy1;
+    const y2 =  y*cp - z1*sp,  z2 =  y*sp + z1*cp;
+    sx[i] = x1; sy[i] = y2; sz[i] = z2;
+  }
+  const K = [];
+  for (let i=0;i<nv;i++){
+    const zc = sz[i] + CAM;
+    K.push(zc > 0.001 ? (R * CAM / zc) : 0);
+  }
+  const px = new Float32Array(nv), py = new Float32Array(nv);
+  for (let i=0;i<nv;i++){
+    const k = K[i];
+    px[i] = CX + sx[i]*k; py[i] = CY - sy[i]*k;
+  }
+  const buckets = [new Path2D(),new Path2D(),new Path2D(),new Path2D(),new Path2D()];
+  const segs = ni/2;
+  for (let s=0;s<segs;s++){
+    const a = idx[s*2], b = idx[s*2+1];
+    const z = (sz[a]+sz[b])*0.5;
+    const bi = z>0.55?0:(z>0.2?1:(z>-0.2?2:(z>-0.55?3:4)));
+    buckets[bi].moveTo(px[a],py[a]); buckets[bi].lineTo(px[b],py[b]);
+  }
+  // 背面 → 填球 → 正面 → 边缘
+  pctx.lineWidth = 1;
+  for (let i=4;i>=3;i--){
+    pctx.strokeStyle = 'rgba(' + rgb + ',.05)';
+    pctx.stroke(buckets[i]);
+  }
+  const g = pctx.createRadialGradient(CX-R*0.3, CY-R*0.35, R*0.1, CX, CY, R*1.05);
+  g.addColorStop(0,'rgba(8,11,9,.90)'); g.addColorStop(1,'rgba(5,7,8,.96)');
+  pctx.fillStyle = g; pctx.beginPath(); pctx.arc(CX,CY,R*0.995,0,6.2832); pctx.fill();
+  const alphas = [.46,.30,.17];
+  for (let i=2;i>=0;i--){
+    pctx.strokeStyle = 'rgba(' + rgb + ',' + alphas[i] + ')';
+    pctx.stroke(buckets[i]);
+  }
+  pctx.strokeStyle = 'rgba(' + rgb + ',.18)'; pctx.lineWidth = 1;
+  pctx.beginPath(); pctx.arc(CX,CY,R,0,6.2832); pctx.stroke();
+}
+
+/* ---------------- 主循环（30fps，和插件 BG_FPS 一致） ---------------- */
+let last = 0, acc = 0, t0 = performance.now(), frames = 0, costSum = 0, costN = 0;
+const hud = document.getElementById('hud');
+function tick(now){
+  requestAnimationFrame(tick);
+  if (now - last < 1000/30) return;
+  const dt = last ? (now - last) : 16;
+  last = now; acc += dt/1000;
+  const a = performance.now();
+  drawDots(acc*0.55);
+  if (STATE !== 'print') { yaw += spin*dt/1000; drawPlanet(); }
+  const b = performance.now();
+  costSum += b-a; costN++; frames++;
+  if (costN >= 30){
+    hud.textContent = 'canvas ' + (costSum/costN).toFixed(2) + 'ms/frame  ·  ' + innerWidth + 'x' + innerHeight;
+    costSum = 0; costN = 0;
+  }
+}
+
+function resizeCanvases() {
+  const d = Math.min(devicePixelRatio||1, 2);
+  for (const c of [dot, pcv]){
+    c.width = Math.round(innerWidth*d); c.height = Math.round(innerHeight*d);
+    c.getContext('2d').setTransform(d,0,0,d,0,0);
+  }
+}
+addEventListener('resize', resizeCanvases);
+resizeCanvases();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

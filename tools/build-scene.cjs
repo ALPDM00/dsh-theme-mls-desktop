@@ -45,6 +45,19 @@ const DEFAULT_SRC = 'D:\\PythonCode\\ma\\官方网页\\_mirror\\cdn';
 const JOBS = [
   { name: 'planet', kind: 0, minSeg: 0, uuid: '3fdfae69-bf8b-4f7a-a2a2-d331afedae3a.chunks' },
   { name: 'ship',   kind: 1, minSeg: 0, uuid: 'caa68a98-44e9-44d8-8869-94f29da79dd9.chunks' },
+  // 三张城市地图（2026-11-29）：官方 `.chunks` 的几何量级比星球大两个数量级，
+  // minSeg 0.02 丢掉的是亚像素碎段（计划书 §3.1 实测：Outpost 丢 56% 的段，只丢
+  // 8.3% 的总线长）。名字同时是客户端 PLACES 的键和路由 /dsh-mls-scene/<name>.msc。
+  { name: 'perimeter', kind: 2, minSeg: 0.02, uuid: '9fdba452-9beb-41a4-9100-19a6948e3587.chunks' },
+  { name: 'diremarsh', kind: 2, minSeg: 0.02, uuid: '8a7afd32-1c1e-4e9e-8649-80a1415d08ba.chunks' },
+  { name: 'outpost',   kind: 2, minSeg: 0.02, uuid: '4a5b068f-2bcc-4c19-ac2c-33f4fadba063.chunks' },
+  // 三张地图的热区（官方每页左上角第三个勾选「hotzones」）：同样是 .chunks，
+  // 但它是线段（ni 偶数、非 3 的倍数），官方用 RED 画。kind 3 让引擎把它和地图
+  // 线框分开上色、并受「热区」开关控制。名字只用小写字母：宿主路由的白名单是
+  // /^[a-z]+\.msc$/，下划线过不去。
+  { name: 'perimeterhz', kind: 3, minSeg: 0.02, uuid: '734b66cd-4c33-4cb2-b458-3d3e1691c3d2.chunks' },
+  { name: 'diremarshhz', kind: 3, minSeg: 0.02, uuid: '0d31d6e9-bd87-4ef0-a29d-6c81e375a2f4.chunks' },
+  { name: 'outposthz',   kind: 3, minSeg: 0.02, uuid: '2ff06804-e4d9-44d1-a56d-d68890fa09f0.chunks' },
 ];
 
 /* ---------------------------------------------------------------- reading -- */

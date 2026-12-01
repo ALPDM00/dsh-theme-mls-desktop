@@ -30,6 +30,8 @@
   if (params.has('yaw')) opts.yaw = Number(params.get('yaw'));
   if (params.has('pitch')) opts.pitch = Number(params.get('pitch'));
   if (params.has('dist')) opts.dist = Number(params.get('dist'));
+  // 场景：planet | perimeter | diremarsh | outpost（2026-11-29 加的三张地图）
+  if (params.has('place')) opts.place = params.get('place');
   // 浅色 / 深色底盘对拍：?light=1&bg=%23FFFFFF
   if (params.has('light')) { opts.light = params.get('light') === '1'; }
   if (params.has('bg')) { opts.bg = params.get('bg'); }
@@ -37,14 +39,34 @@
   if (!window.__marScene || !window.__marScene.available()) {
     st.textContent = 'WebGL unavailable';
   } else {
+    fetch('/poi.json').then(function (r) { return r.json(); }).then(function (poi) {
+      opts.poi = poi;
+      mount();
+    }).catch(function () { mount(); });
+  }
+  function mount() {
     var ok = window.__marScene.mount(canvas, opts);
     st.textContent = ok ? 'mounted' : 'mount failed';
     setInterval(function () {
       var s = window.__marScene.stats();
       st.textContent = s.gl + ' · ' + s.segments + ' segs · ' + s.fps + ' fps';
     }, 500);
+    // ?pan=dx,dy：用真实的 PointerEvent 走一遍"左右键同按 → 平移"，方便截图核对。
+    if (params.has('pan')) {
+      setTimeout(function () {
+        var d = String(params.get('pan')).split(',');
+        var x = 800, y = 500;
+        var ev = function (type, extra) {
+          return new PointerEvent(type, Object.assign({ bubbles: true, cancelable: true, clientX: x, clientY: y }, extra));
+        };
+        document.dispatchEvent(ev('pointerdown', { button: 0, buttons: 3 }));
+        x += Number(d[0] || 0);
+        y += Number(d[1] || 0);
+        document.dispatchEvent(ev('pointermove', { buttons: 3 }));
+        document.dispatchEvent(ev('pointerup', { button: 0, buttons: 0 }));
+      }, 1600);
+    }
   }
-  window.__scene = window.__marScene;
 </script>
 </body>
 </html>

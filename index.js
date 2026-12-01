@@ -249,24 +249,30 @@ function registerSceneRoutes(ctx, log) {
       handler: (req, res) => {
         const file = String(req.url || '').split('?')[0]
           .replace(/^\/dsh-mls-scene\/?/, '')
-        if (!/^[a-z]+\.msc$/.test(file)) {
+        // 几何资产（.msc，磁盘上是 .msc.gz）与过渡动画（.webm，原样发出）。
+        const isMsc = /^[a-z_]+\.msc$/.test(file)
+        const isVideo = /^[a-z_]+\.webm$/.test(file)
+        if (!isMsc && !isVideo) {
           res.statusCode = 404
           res.end()
           return
         }
-        const key = file.slice(0, -4)
-        let buf = cache.get(key)
+        let buf = cache.get(file)
         if (!buf) {
           try {
-            buf = zlib.gunzipSync(fs.readFileSync(path.join(dir, key + '.msc.gz')))
+            if (isMsc) {
+              buf = zlib.gunzipSync(fs.readFileSync(path.join(dir, file.slice(0, -4) + '.msc.gz')))
+            } else {
+              buf = fs.readFileSync(path.join(dir, file))
+            }
           } catch (error) {
             res.statusCode = 404
             res.end()
             return
           }
-          cache.set(key, buf)
+          cache.set(file, buf)
         }
-        res.setHeader('Content-Type', 'application/octet-stream')
+        res.setHeader('Content-Type', isVideo ? 'video/webm' : 'application/octet-stream')
         res.setHeader('Content-Length', buf.length)
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
         res.end(buf)

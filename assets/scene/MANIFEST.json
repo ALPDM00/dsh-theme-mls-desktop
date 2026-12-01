@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-11-26T10:18:48.482Z",
+  "generated": "2026-11-28T18:01:35.887Z",
   "scenes": [
     {
       "name": "planet",
@@ -45,6 +45,138 @@
       "maxQuantStep": 0.000008,
       "bytesRaw": 746868,
       "bytesGzip": 402977
+    },
+    {
+      "name": "perimeter",
+      "kind": 2,
+      "file": "perimeter.msc.gz",
+      "source": "9fdba452-9beb-41a4-9100-19a6948e3587.chunks",
+      "blocks": 1,
+      "vertices": 636759,
+      "indices": 1015570,
+      "segments": 507785,
+      "droppedSegments": 99,
+      "bbox": [
+        -53.166901,
+        61.809601,
+        -3.5,
+        45,
+        -73.973198,
+        47.660198
+      ],
+      "maxQuantStep": 0.001856,
+      "bytesRaw": 7882876,
+      "bytesGzip": 4082062
+    },
+    {
+      "name": "diremarsh",
+      "kind": 2,
+      "file": "diremarsh.msc.gz",
+      "source": "8a7afd32-1c1e-4e9e-8649-80a1415d08ba.chunks",
+      "blocks": 1,
+      "vertices": 692410,
+      "indices": 915442,
+      "segments": 457721,
+      "droppedSegments": 368378,
+      "bbox": [
+        -76.843498,
+        49.424,
+        -1,
+        7.2,
+        -38.457199,
+        44.800098
+      ],
+      "maxQuantStep": 0.001927,
+      "bytesRaw": 7816268,
+      "bytesGzip": 4195106
+    },
+    {
+      "name": "outpost",
+      "kind": 2,
+      "file": "outpost.msc.gz",
+      "source": "4a5b068f-2bcc-4c19-ac2c-33f4fadba063.chunks",
+      "blocks": 1,
+      "vertices": 714131,
+      "indices": 921538,
+      "segments": 460769,
+      "droppedSegments": 589189,
+      "bbox": [
+        -33.633999,
+        30.4238,
+        -9.9,
+        19.226299,
+        -30.0469,
+        68.627998
+      ],
+      "maxQuantStep": 0.001506,
+      "bytesRaw": 7970980,
+      "bytesGzip": 4783958
+    },
+    {
+      "name": "perimeterhz",
+      "kind": 3,
+      "file": "perimeterhz.msc.gz",
+      "source": "734b66cd-4c33-4cb2-b458-3d3e1691c3d2.chunks",
+      "blocks": 4,
+      "vertices": 17792,
+      "indices": 27858,
+      "segments": 13929,
+      "droppedSegments": 5,
+      "bbox": [
+        -30.193399,
+        -0.8275,
+        -2,
+        3.6,
+        -11.209,
+        16.7866
+      ],
+      "maxQuantStep": 0.000448,
+      "bytesRaw": 218224,
+      "bytesGzip": 112106
+    },
+    {
+      "name": "diremarshhz",
+      "kind": 3,
+      "file": "diremarshhz.msc.gz",
+      "source": "0d31d6e9-bd87-4ef0-a29d-6c81e375a2f4.chunks",
+      "blocks": 34,
+      "vertices": 118333,
+      "indices": 148122,
+      "segments": 74061,
+      "droppedSegments": 65038,
+      "bbox": [
+        -23.621201,
+        26.616501,
+        -0.8,
+        7.2,
+        -10.2054,
+        24.0142
+      ],
+      "maxQuantStep": 0.000767,
+      "bytesRaw": 1302528,
+      "bytesGzip": 682487
+    },
+    {
+      "name": "outposthz",
+      "kind": 3,
+      "file": "outposthz.msc.gz",
+      "source": "2ff06804-e4d9-44d1-a56d-d68890fa09f0.chunks",
+      "blocks": 54,
+      "vertices": 118121,
+      "indices": 141116,
+      "segments": 70558,
+      "droppedSegments": 139890,
+      "bbox": [
+        -21.349501,
+        3.3848,
+        -9.35,
+        0.66,
+        -14.4573,
+        3.2019
+      ],
+      "maxQuantStep": 0.000377,
+      "bytesRaw": 1273232,
+      "bytesGzip": 879715
     }
   ]
 }

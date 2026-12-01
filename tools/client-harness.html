@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>client harness</title>
+<style>
+  html,body,#root{height:100%;margin:0;background:#0B0D0B;color:#ddd;font:13px system-ui}
+  #root{position:relative}
+  #log{position:fixed;right:8px;bottom:8px;max-width:46vw;max-height:40vh;overflow:auto;
+    background:#000c;color:#0f0;font:11px/1.5 ui-monospace,monospace;padding:6px;z-index:9999999;
+    white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div id="root"><div id="harness-content" style="padding:20px">harness</div></div>
+<div id="log"></div>
+<script>
+  // 开发用的最小 DSH 壳：捕获 ModuleLoader 注册的 factory，给一个"什么都缺"的 ctx，
+  // 看主题客户端半能不能自己把背景层建起来、能不能切场景。
+  window.__ModuleLoader__ = { load: function (m) { window.__mm = m; } };
+  function show(s) {
+    var el = document.getElementById('log');
+    el.textContent += s + '\n';
+    console.log(s);
+  }
+  window.addEventListener('error', function (e) { show('WINDOW ERROR ' + (e.message || e.error)); });
+  window.addEventListener('unhandledrejection', function (e) { show('UNHANDLED ' + e.reason); });
+</script>
+<script src="/client.js"></script>
+<script>
+  var factory = window.__mm && window.__mm.factory;
+  if (!factory) {
+    show('NO FACTORY');
+  } else {
+    var ctx = {
+      get: function () { return null; },
+      on: function () { },
+      inject: function () { },
+      logger: { info: function (s) { console.log('info ' + s); }, warn: function (s) { console.log('warn ' + s); } }
+    };
+    try {
+      var mod = factory(function () { return {}; });
+      show('factory ok, exports=' + Object.keys(mod).join(','));
+      mod.apply(ctx);
+      show('apply returned');
+    } catch (e) {
+      show('APPLY ERROR ' + (e && e.message) + '\n' + (e && e.stack));
+    }
+    setTimeout(function () {
+      // 揭幕在最小壳里不一定收场；手动收掉，让场景层真正 mount。
+      var bh = document.getElementById('dshMarBootHost');
+      if (bh && bh.parentNode) bh.parentNode.removeChild(bh);
+      document.documentElement.removeAttribute('data-mar-boot');
+      show('boot cleared');
+    }, 1200);
+    setTimeout(function () {
+      try {
+        var d = window.__marSceneDebug ? window.__marSceneDebug() : null;
+        show('debug@2.2s ' + JSON.stringify(d && { state: d.state, engine: d.engine, mounted: d.mounted, usable: d.usable, bad: d.bad, note: d.note }));
+      } catch (e) { show('debug error ' + e); }
+    }, 2200);
+    setTimeout(function () {
+      show('switch -> outpost');
+      try { window.__marSceneSwitch('outpost'); } catch (e) { show('SWITCH THROW ' + (e && e.message)); }
+    }, 3200);
+    setTimeout(function () {
+      try {
+        var d = window.__marSceneDebug ? window.__marSceneDebug() : null;
+        show('debug@7.5s ' + JSON.stringify(d && { state: d.state, engine: d.engine, mounted: d.mounted, bad: d.bad, note: d.note }));
+        if (window.__marScene) show('engine ' + JSON.stringify(window.__marScene.debug()));
+      } catch (e) { show('debug2 error ' + e); }
+    }, 7500);
+  }
+</script>
+</body>
+</html>

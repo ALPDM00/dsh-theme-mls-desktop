@@ -226,15 +226,17 @@
   // staggered (2.35s .. 2.75s, via the CSS delays). Staggering the zoom as well
   // (which this used to do, one frame every 220ms from 1.28s) turns the five
   // nested frames into a visible cascade instead of one simultaneous flare.
-  for (var n = 0; n < HUI.length; n++) {
-    var order = HUI[n];
-    var endScale = HUI_END_SCALE * (1 + (5 - order) * HUI_LAYER_STEP);
-    rush([q('.mb-hui-' + order)], T.huiRush, endScale, HUI_SPEED, HUI_POWER, T.huiDur);
+  if (!window.__mbSplashHost) {
+    for (var n = 0; n < HUI.length; n++) {
+      var order = HUI[n];
+      var endScale = HUI_END_SCALE * (1 + (5 - order) * HUI_LAYER_STEP);
+      rush([q('.mb-hui-' + order)], T.huiRush, endScale, HUI_SPEED, HUI_POWER, T.huiDur);
+    }
+    // Both blue elements start together at 2.88s. The tile's opacity fade-in is
+    // its own CSS animation at 3.06s; only its transform is driven from here.
+    rush([q('.mb-logo-blue')], T.blueRush, 40, BLUE_SPEED, BLUE_POWER, T.blueDur);
+    rush([q('.mb-logo-blue-bg')], T.blueRush, 40, BLUE_SPEED, BLUE_POWER, T.blueDur);
   }
-  // Both blue elements start together at 2.88s. The tile's opacity fade-in is
-  // its own CSS animation at 3.06s; only its transform is driven from here.
-  rush([q('.mb-logo-blue')], T.blueRush, 40, BLUE_SPEED, BLUE_POWER, T.blueDur);
-  rush([q('.mb-logo-blue-bg')], T.blueRush, 40, BLUE_SPEED, BLUE_POWER, T.blueDur);
 
   // ---- orchestration: intro -> flat blue -> handover to marathon ------------
   var solidBg = q('#mb-solid-bg');
@@ -263,10 +265,17 @@
   //    attribute this early is deliberate -- holding it until teardown would
   //    make the dot field reappear only after the overlay had already faded,
   //    i.e. as a visible flash on an otherwise settled screen.
+  if (window.__mbSplashHost) {
+    if (solidBg) solidBg.style.opacity = '1';
+    if (logoBlueBg) logoBlueBg.style.display = 'none';
+  }
   later(function () {
     if (solidBg) solidBg.style.opacity = '1';
     if (logoBlueBg) logoBlueBg.style.display = 'none';
     forceTransparent(false);
+    if (window.__mbSplashOnly) {
+      try { document.title = '__MAR_SPLASH_HANDOVER__'; } catch (e) {}
+    }
   }, COVER_AT);
 
   // 2) the flat plate holds for a beat, then the green marks fade off it.

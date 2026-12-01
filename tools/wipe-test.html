@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>wipe blob test</title>
+<style>html,body{margin:0;height:100%;background:#0B0D0B;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;mix-blend-mode:screen}</style></head>
+<body>
+<video id="v" muted playsinline preload="auto"></video>
+<script>
+  // 与客户端同一条链路：fetch 既有 .msc 路由 -> arrayBuffer -> Blob(video/webm) -> video。
+  var v = document.getElementById('v');
+  fetch('/dsh-mls-scene/wipe.msc').then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.arrayBuffer();
+  }).then(function (buf) {
+    console.log('wipe bytes', buf.byteLength);
+    var u = URL.createObjectURL(new Blob([buf], { type: 'video/webm' }));
+    v.src = u;
+    v.addEventListener('loadedmetadata', function () {
+      console.log('meta', v.videoWidth, v.videoHeight, v.duration);
+      v.currentTime = 0;
+      v.play().catch(function (e) { console.log('play error', String(e)); });
+    });
+  }).catch(function (e) { console.log('fetch error', String(e)); });
+</script>
+</body></html>
