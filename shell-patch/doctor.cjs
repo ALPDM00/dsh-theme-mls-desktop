@@ -39,6 +39,7 @@ const asar = require('./lib/asar.cjs');
 const target = require('./target.cjs');
 const { documentProblems } = require('./apply.cjs');
 const { TARGET_FILES, PATCHES, revisionState, revisionComment } = require('./patches.cjs');
+const { matchesPristine } = require('./lib/pristine-match.cjs');
 
 /** Bytes the Desktop's own document server splices into index.html. */
 const DESKTOP_BOOT_READY = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()<\/script>';
@@ -114,9 +115,18 @@ function inspect(options) {
   report.state = probe.state;
   report.backup = probe.backup;
   report.archiveBytes = fs.statSync(probe.archive).size;
+  report.archiveMtime = fs.statSync(probe.archive).mtime.toISOString();
   if (probe.backup !== null) report.backupBytes = fs.statSync(probe.backup).size;
   report.entries = census(probe.archive);
   if (probe.backup !== null) report.backupEntries = census(probe.backup);
+  // On a stale/mixed shell, whether `auto.cjs` can repair it without a human.
+  if (probe.backup !== null && target.needsRepair(probe.state)) {
+    try {
+      report.safeRepair = matchesPristine(probe.archive, probe.backup, TARGET_FILES);
+    } catch (error) {
+      report.safeRepair = { ok: false, reason: String(error && error.message ? error.message : error) };
+    }
+  }
 
   for (const file of TARGET_FILES) {
     const details = { path: file, wanted: revisionComment(file), fragments: [], document: [] };
@@ -203,8 +213,15 @@ function print(report) {
   line(`[doctor] app        ${report.app}`);
   line(`[doctor] found by   ${report.via}`);
   line(`[doctor] archive    ${report.archive} (${(report.archiveBytes / 1048576).toFixed(1)} MiB)`);
+  line(`[doctor] archive mtime ${new Date(report.archiveMtime).toLocaleString()}`);
+  line('[doctor] restart    the Desktop reads app.asar at process start — if it was');
+  line('[doctor]            opened before that time it is still running the OLD shell.');
+  line('[doctor]            fully quit from the tray, then reopen, before judging Aero Snap.');
   line(`[doctor] state      ${report.state}`);
   line(`[doctor] backup     ${report.backup === null ? 'none' : `${report.backup} (${(report.backupBytes / 1048576).toFixed(1)} MiB)`}`);
+  if (report.safeRepair !== undefined) {
+    line(`[doctor] auto-repair ${report.safeRepair.ok ? 'yes' : 'no'} — ${report.safeRepair.reason}`);
+  }
   const entries = report.entries;
   line(`[doctor] entries    files=${entries.files} dirs=${entries.directories} links=${entries.links} unpacked=${entries.unpacked}`);
   line(`[doctor] header     headerBufLen=${entries.fields.headerBufLen} payloadSize=${entries.fields.payloadSize} jsonLen=${entries.fields.jsonLen}`);

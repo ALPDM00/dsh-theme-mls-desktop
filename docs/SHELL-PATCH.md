@@ -111,12 +111,15 @@ parked 这件事**必须打日志** —— "被压制的重绘"和"什么都没�
 
 ```bash
 node shell-patch/auto.cjs --check     # 旧安装会报 STALE（旧 revision）
-node shell-patch/auto.cjs --repair    # 先用 pristine 备份还原，再打新 revision
+node shell-patch/auto.cjs             # 安全时自动 repair；不安全只提示
+node shell-patch/auto.cjs --repair    # 显式：先用 pristine 备份还原，再打新 revision
 ```
 
-为什么不是自动的：`auto.cjs` 的 `needsPatch()` 只认 `unpatched`；`STALE` 必须由人显式 `--repair`，
-因为重打会丢弃你对 `app.asar` 的其它手动改动 —— 这条路留成 opt-in，而不是默认替你决定。
-打完重启桌面端。本机这份安装本次已重打完毕，只需要重启。
+0.7.3 起 `auto.cjs` 会先证明再自动修：当前 `app.asar` 与 pristine 备份逐文件比较
+（大小 + SHA-256），只有**除本插件补丁文件外完全一致**才自动 `--repair`；任何别的
+差异（别的插件改过壳、DSH 整包升级过）都拒绝并保留原来的 `--repair` 提示。
+`--no-auto-repair` / `DSH_THEME_AUTO_REPAIR=0` 关掉自动修复。
+打完重启桌面端。
 
 ### 为什么连打包好的 `index.html` 也要改
 

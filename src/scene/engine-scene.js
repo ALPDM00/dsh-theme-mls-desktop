@@ -136,6 +136,7 @@
     delayMs: 0,              // 本次进场把相机动画推迟多少 ms（过渡视频淡出用）
     nextDelay: 0,            // setOption('introDelay') 写进来，下一次 setPlace 消费
     intro: 0,                // 0..1，进入动画进度
+    camSettled: false,       // 进入动画的机位已经落到终点（之后 yaw/pitch 归自转/拖拽）
     raf: 0,
     lastMs: 0,
     drawMs: 0,
@@ -726,14 +727,22 @@
       var elapsed = now - state.started - delay;
       var dur = preset.kind === 'map' ? MAP_INTRO_MS : INTRO_MS;
       state.intro = elapsed <= 0 ? 0 : Math.min(1, elapsed / dur);
-      if (elapsed > 0 && preset.kind === 'planet') {
+      //  进入动画的机位只写到 intro 落地的那一帧为止。0.7.1 把这里写成"每帧
+      //  都从 intro 重算 yaw/pitch"：intro 到 1 之后 camE 恒为 1，于是每一帧都
+      //  把 yaw 钉回 YAW_B(=0) —— 自转被下一帧抹平，手动拖拽也在松手后的下一
+      //  帧弹回原处（用户："星球目前无法转动了"）。camSettled 让它只收尾一次，
+      //  之后 yaw/pitch 归自转与拖拽所有；地图的 dolly 同理，落地后不再每帧
+      //  把 dist 写回 baseDist。
+      if (elapsed > 0 && !state.camSettled && preset.kind === 'planet') {
         var camE = power1InOut(state.intro);
         state.cam.yaw = preset.yaw + (YAW_B - preset.yaw) * camE;
         state.cam.pitch = preset.pitch + (PITCH_B - preset.pitch) * camE;
-      } else if (elapsed > 0 && preset.kind === 'map') {
+        if (state.intro >= 1) state.camSettled = true;
+      } else if (elapsed > 0 && !state.camSettled && preset.kind === 'map') {
         //  官方地图进入动画：相机 3000 → 400（我们 6000 → 800），2s，power2.inOut。
         var dollyE = power2InOut(state.intro);
         state.cam.dist = MAP_START_DIST + (state.cam.baseDist - MAP_START_DIST) * dollyE;
+        if (state.intro >= 1) state.camSettled = true;
       }
       if (state.intro >= 1 && elapsed > 0 && preset.kind === 'planet' && state.opts.spin) {
         state.cam.yaw += SPIN_SIGN * SPIN * dt;
@@ -1084,6 +1093,7 @@
       state.nextDelay = 0;
       state.started = 0;
       state.intro = 0;
+      state.camSettled = false;
       state.alpha = 0;
       state.fadeStart = 0;
       state.lastMs = 0;

@@ -31,9 +31,18 @@
  *   - Atomic. All the verification lives in apply.cjs: nothing is committed
  *     unless the staged archive round-trips byte-for-byte and the patched
  *     sources still parse.
- *   - Refuses to guess. A stale revision is reported, never silently re-applied:
- *     `--repair` (revert from the pristine backup, then apply) is opt-in, because
- *     the backup predates any other edits a user may have made to the archive.
+ *   - Refuses to guess. A stale revision is reported, never silently re-applied
+ *     with the wrong shape: `--repair` (revert from the pristine backup, then
+ *     apply) is the destructive path, because the backup predates any other
+ *     edits a user may have made to the archive. The one exception is the safe
+ *     auto-upgrade below.
+ *   - Upgrades a stale shell when that is provably safe. Before repairing
+ *     without `--repair`, it compares the live archive with the pristine backup
+ *     outside the files this patch set owns (lib/pristine-match.cjs). Identical
+ *     there means the restore can only replace our own old blocks — so an npm
+ *     upgrade no longer leaves the Desktop on a 0.5.x revision (the Win10
+ *     "cannot snap" report). Any other difference refuses and advises instead.
+ *     Opt out with `--no-auto-repair` or `DSH_THEME_AUTO_REPAIR=0`.
  *   - Never breaks an install. `--lenient` (used by postinstall and by the
  *     runtime hook) makes it exit 0 no matter what went wrong; the default is
  *     honest exit codes for a human at a terminal.
@@ -43,6 +52,7 @@
  *   node shell-patch/auto.cjs --check         report the state, change nothing
  *   node shell-patch/auto.cjs --app <dir>     a specific installation
  *   node shell-patch/auto.cjs --repair        revert a stale revision, then apply
+ *   node shell-patch/auto.cjs --no-auto-repair  never repair without --repair
  *   node shell-patch/auto.cjs --json          machine-readable report
  *   node shell-patch/auto.cjs --quiet         one summary line
  *   node shell-patch/auto.cjs --lenient       always exit 0 (installer use)
@@ -58,6 +68,7 @@ const fs = require('./lib/real-fs.cjs');
 const path = require('node:path');
 const target = require('./target.cjs');
 const { TARGET_FILES, revisionComment } = require('./patches.cjs');
+const { matchesPristine } = require('./lib/pristine-match.cjs');
 
 /** Guard against two installers (or a hook plus a postinstall) racing. */
 const LOCK_FILE = path.join(__dirname, '.auto-apply.lock');
@@ -96,6 +107,7 @@ function parseArgs(argv) {
     quiet: false,
     lenient: false,
     backup: true,
+    autoRepair: true,
     help: false,
   };
   for (let index = 0; index < argv.length; index++) {
@@ -103,6 +115,7 @@ function parseArgs(argv) {
     if (arg === '--app') options.app = argv[++index];
     else if (arg === '--check' || arg === '-n') options.check = true;
     else if (arg === '--repair') options.repair = true;
+    else if (arg === '--no-auto-repair') options.autoRepair = false;
     else if (arg === '--json') options.json = true;
     else if (arg === '--quiet' || arg === '-q') options.quiet = true;
     else if (arg === '--lenient') options.lenient = true;
@@ -248,6 +261,25 @@ function repairAdvice(probe) {
 }
 
 /**
+ * Is a `--repair` safe? Only if the current archive is byte-identical to the
+ * pristine backup outside the files this patch set owns. Then "restore the
+ * backup, re-apply" cannot lose anything but our own old blocks.
+ *
+ * @param {{archive: string, backup: string|null}} probe
+ * @returns {{ok: boolean, reason: string}}
+ */
+function safeToRepair(probe) {
+  if (!probe.archive) return { ok: false, reason: 'no archive path was resolved' };
+  const backup = probe.backup || `${probe.archive}.dsh-theme-marathon.bak`;
+  if (!fs.existsSync(backup)) return { ok: false, reason: 'the pristine backup is missing' };
+  try {
+    return matchesPristine(probe.archive, backup, TARGET_FILES);
+  } catch (error) {
+    return { ok: false, reason: 'comparison failed: ' + (error && error.message ? error.message : error) };
+  }
+}
+
+/**
  * Do the work.
  * @param {string[]} [argv] - arguments after the script name
  * @param {object} [env] - environment to read (defaults to process.env)
@@ -255,6 +287,7 @@ function repairAdvice(probe) {
  */
 function main(argv = process.argv.slice(2), env = process.env) {
   const options = parseArgs(argv);
+  if (env.DSH_THEME_AUTO_REPAIR === '0') options.autoRepair = false;
   const fromHook = env[HOOK_ENV] === '1';
   if (fromHook) {
     // An unattended caller: it must never fail an install, and it must not
@@ -343,6 +376,23 @@ function main(argv = process.argv.slice(2), env = process.env) {
   }
   if (target.needsRepair(probe.state)) {
     result.action = options.repair ? 'repair' : 'advise';
+    if (!options.repair && options.autoRepair) {
+      // Safe auto-upgrade: `--repair` restores the pristine backup, which would
+      // also erase anything else that was changed in app.asar. Prove first that
+      // the ONLY differences are in the files this patch set owns; then the
+      // restore cannot lose a third party's work, and an upgrade no longer
+      // leaves the shell on a stale revision (which is what made Win10 stop
+      // snapping after an npm upgrade).
+      const safe = safeToRepair(probe);
+      if (safe.ok) {
+        report.detail(`[auto] auto-repair: ${safe.reason}; restoring the pristine archive first.`);
+        options.repair = true;
+        result.action = 'repair';
+        result.autoRepair = true;
+      } else {
+        report.detail(`[auto] auto-repair skipped: ${safe.reason}`);
+      }
+    }
     if (!options.repair) {
       report.summary(repairAdvice(probe));
       result.exit = EXIT_NEEDS_HUMAN;

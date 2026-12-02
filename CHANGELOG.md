@@ -5,6 +5,36 @@
 次版本号 = 向后兼容的新功能；
 修订号 = 向后兼容的 bug 修复。
 
+## [0.7.3] - 2026-12-02
+
+**修 0.7.1 带出来的两处回归：星球不转了；从 0.5.x/0.6.x 升级后壳补丁停在旧修订
+（Win10 贴不了屏）。**
+
+### 修复
+
+- **星球无法转动 / 拖拽松手就弹回（0.7.1 回归）**：`src/scene/engine-scene.js`
+  的 `tick()` 在 0.7.1 加地图时，把"进入动画的机位"从 0.7.0 的
+  `if (intro < 1) { 写 yaw/pitch } else if (spin) { 累加 }` 改成了每帧都从
+  `intro` 重算。`intro` 到 1 后 `camE` 恒为 1，于是每一帧都把 `yaw` 写回
+  `YAW_B`（0）：自转被下一帧抹平，手动拖拽也在松手后的下一帧弹回原处。现在
+  用 `camSettled` 让进入动画的机位只在落地那一帧前写入，落地后 `yaw/pitch`
+  归自转与拖拽所有；地图的 dolly 同理，落地后不再每帧把 `dist` 写回
+  `baseDist`。
+  验证：`.generated/verify-scene-spin.cjs`（真 WebGL + 真 `.msc` 几何）——
+  0.7.2 的 bundle 自转 15s 只有 Δy=-0.0004、拖拽后弹回 0.3927；修复后自转
+  持续累积，拖拽停在 -0.41 并继续自转。
+- **Win10 贴屏：升级插件后桌面壳停在旧修订**（`shell-patch/`）：`--repair`
+  一直是 opt-in，npm 升级只换插件、不会重打 `app.asar`；从 0.5.x/0.6.x 升上来
+  的机器主窗口仍是 `transparent:true`，而 Windows 10 的透明窗口拿不到 Aero
+  Snap（半屏 / 1/4 屏 / Win+方向键）。现在 `auto.cjs` 在 `STALE` / `MIXED`
+  时会先证明再修：把当前 `app.asar` 与 pristine 备份逐文件比较（大小 +
+  SHA-256，`shell-patch/lib/pristine-match.cjs`），只有**除本插件三个补丁文件
+  外完全一致**才自动 `--repair`（等价于只替换我们自己的旧块，不会丢掉第三方
+  改动）；任何别的差异（别的插件、DSH 整包升级过的壳）都拒绝并给出原来的
+  提示。`--no-auto-repair` / `DSH_THEME_AUTO_REPAIR=0` 可关掉自动修复。
+  注意：修复落地后仍要**从托盘完全退出并重新打开桌面端**，Electron 在进程启动
+  时就把 `app.asar` 读进内存了。
+
 ## [0.7.2] - 2026-12-02
 
 **修 #8：背景动画开启时，滚到输入框下方的对话文字会压在输入卡与 token 计量行上。**

@@ -317,8 +317,11 @@ node node_modules/dsh-theme-mls-desktop/shell-patch/auto.cjs --check --app "<桌
 
 - **不打无准备的补丁**：只有在壳确实是原装（`unpatched`）时才动手；已经是本修订就
   一个字节都不碰；
-- **旧修订不猜**：盘上是**上一版**补丁时只报告、不自动改 —— `--repair`（先从干净备份
-  还原再打）是显式选项，因为那份备份会连带丢掉用户对 `app.asar` 的其他手改；
+- **旧修订：先证明，再自动修**：盘上是**上一版**补丁时，`auto.cjs` 会比较当前
+  `app.asar` 与 pristine 备份（逐文件大小 + SHA-256）。只有**除本插件三个补丁文件外
+  完全一致**时才会自动 `--repair`（等价于只替换我们自己的旧块，不会丢第三方改动）；
+  任何别的差异都保持只报告，`--repair` 仍是显式选项。`--no-auto-repair` /
+  `DSH_THEME_AUTO_REPAIR=0` 可关掉自动修复；
 - **不同时打**：`shell-patch/.auto-apply.lock` 挡住并发（安装器的钩子 + 加载钩子）；
 - **不在别人家里动手**：钩子路径要求本进程确实跑在那个安装目录**里面**才会自动执行 ——
   同机器上另开一个 `dsh web` 会话不会去改桌面端的包；
@@ -339,9 +342,11 @@ node node_modules/dsh-theme-mls-desktop/shell-patch/auto.cjs --check --app "<桌
 `node shell-patch/auto.cjs --check`：
 
 - 显示 `already patched (this revision)` → 不用做任何事，重启桌面端即可；
-- 显示 `STALE`（盘上是上一版补丁）→ 跑一次 `node shell-patch/auto.cjs --repair`
-  （先从 pristine 备份还原再打，会连带丢掉对 `app.asar` 的其它手改，确认没有手改再跑），
-  然后重启桌面端。这一条**故意不自动**：见上面"旧修订不猜"。
+- 显示 `STALE`（盘上是上一版补丁）→ 先看 `auto.cjs` 自己的输出：归档除本插件
+  补丁文件外与 pristine 备份一致时，它会在安装 / 加载钩子里**自动 repair**，不用
+  手动跑；只有当它报告 `auto-repair skipped: ...`（说明 `app.asar` 里还有别的改动）
+  时才需要手动 `node shell-patch/auto.cjs --repair`（会连带丢掉对 `app.asar` 的
+  其它手改，确认没有手改再跑），然后重启桌面端。
 
 **页面看起来坏了（空白 / 把自己的 JS 当正文渲染）时**，先跑只读体检，别急着回退：
 

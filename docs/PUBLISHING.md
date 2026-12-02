@@ -205,7 +205,9 @@ npm.cmd pack dsh-theme-mls-desktop@latest
 1. 设置 › 插件 → 找到 `dsh-theme-mls-desktop`，出现「可更新」时点更新；
 2. 等它装完（失败会自动回滚旧版本），重启桌面端；
 3. 如果这次发版改了壳补丁 revision，启动后跑一次
-   `node shell-patch/auto.cjs --check`：显示 `STALE` 就 `--repair`，再重启一次。
+   `node shell-patch/auto.cjs --check`：显示 `STALE` 时先看 `auto.cjs` 的输出 ——
+   归档除本插件补丁文件外与 pristine 备份一致会自动 `--repair`；只有它报告
+   `auto-repair skipped: ...` 时才需要手动 `--repair`，然后重启一次。
 
 从 GitHub / 手工安装的用户：
 
