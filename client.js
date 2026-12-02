@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
     var PLUGIN_ID = 'dsh-theme-mls-desktop';
     // 本地版本号（构建时由 scripts/build.cjs 从 package.json 注入）。更新检查把它
     // 与 GitHub main 分支的 package.json 版本比较；见 updateCheck()。
-    var PLUGIN_VERSION = '0.8.0';
+    var PLUGIN_VERSION = '0.7.2';
 
     // Boot payload (namespaced CSS + DOM + marathon engine + intro engine, plus
     // base64-embedded PNGs) is injected here at build time by scripts/build.cjs —
@@ -1003,6 +1003,35 @@ window.__ModuleLoader__.load({
         '   black band across the lower ~110px of every session. */',
         'body.theme-marathon.mar-bg-on .mar-bg-clear{background-color:transparent!important;',
         '  background-image:none!important;}',
+        '/* #8 (2026-12-02): the composer SEAT is the one cleared plate whose',
+        '   background-image is NOT ours to delete. Its only paint is DSH\'s own',
+        '   dissolve band —',
+        '     .root[data-phase=\'active\'] .composerSeat{',
+        '       background: linear-gradient(180deg,',
+        '         color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,',
+        '         var(--dsw-alias-bg-base) 36px);}',
+        '   — and the seat is sticky over the transcript. The rule above wiped it',
+        '   (background-image:none) so the field could breathe under the composer,',
+        '   and then the transcript that scrolls beneath the sticky seat stayed',
+        '   fully readable on top of the input card and the token row:',
+        '   "上下文通过对话框下方与token检测文字重叠" (issue #8; native has the',
+        '   band and does not overlap). Restore exactly that band for the seat,',
+        '   painted from the theme palette: --mar-bg-void is #0B0D0B on 主黑 and',
+        '   #FFFFFF on 主白, i.e. the same colour DSH\'s --dsw-alias-bg-base',
+        '   resolves to here, so the fade meets the page with no seam. The canvas',
+        '   still shows through the 36px fade and everywhere above the seat; only',
+        '   the strip the composer occupies goes back to solid, as in native.',
+        '   Scoped to [data-phase="active"] on purpose: in the hero phase the same',
+        '   seat is centred and static with no gradient to restore (see',
+        '   bgAnchorTargets), and forcing one there would paint a plate behind the',
+        '   home composer. data-phase is the host\'s own switch for the sticky',
+        '   seat (.root[data-phase=\'active\'] .composerSeat); the class form is',
+        '   kept for older builds, same as bgIsComposerSeat. */',
+        'body.theme-marathon.mar-bg-on [data-phase="active"] [data-composer-seat].mar-bg-clear,',
+        'body.theme-marathon.mar-bg-on [data-phase="active"] [class*="composerSeat"].mar-bg-clear{',
+        '  background-image:linear-gradient(180deg,',
+        '    color-mix(in srgb, var(--mar-bg-void) 0%, transparent) 0px,',
+        '    var(--mar-bg-void) 36px)!important;}',
         '/* #3 (2026-11-04): the composer SEAT stays see-through — that is what makes',
         '   its dissolve band work — but nothing INSIDE it may. DSH renders both the',
         '   input card and the ask_user_question card inside [data-composer-seat];',
