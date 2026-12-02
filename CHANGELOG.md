@@ -5,6 +5,23 @@
 次版本号 = 向后兼容的新功能；
 修订号 = 向后兼容的 bug 修复。
 
+## [0.7.4] - 2026-12-03
+
+**补 0.7.3 的漏口：运行时钩子遇到 STALE 仍然不调用 auto.cjs，pnpm 又跳过 postinstall，
+旧壳就永远修不上。**
+
+### 修复
+
+- **运行时壳补丁钩子只处理 `unpatched`，不处理 `STALE` / `MIXED`**（`index.js`）：
+  `scheduleShellPatch()` 原来在 `!needsPatch(state)` 时直接打印「run --repair」并返回，
+  而 `auto.cjs` 的安全自动修复只在 `postinstall` 或手动运行时才会被调用。pnpm 10+
+  默认拒跑依赖的 `postinstall`（`ERR_PNPM_IGNORED_BUILDS`），两条叠在一起：从旧版
+  升上来的机器既不会在安装时重打、也不会在启动钩子里重打，Win10 的透明主窗口就一直
+  留着。现在钩子把 `STALE` / `MIXED` 也交给 `auto.cjs`，由它先做 pristine 证明再决定
+  修不修；不安全的归档仍然只提示。
+- **安装文档补 `ERR_PNPM_IGNORED_BUILDS` 的说明**：主题照常加载；下次启动钩子会补；
+  想安装当下就打上，在 profile 里跑 `pnpm approve-builds` 或手动 `node shell-patch/auto.cjs`。
+
 ## [0.7.3] - 2026-12-02
 
 **修 0.7.1 带出来的两处回归：星球不转了；从 0.5.x/0.6.x 升级后壳补丁停在旧修订

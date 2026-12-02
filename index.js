@@ -169,8 +169,15 @@ function scheduleShellPatch(ctx) {
     return
   }
   if (probe.state === 'current') return
-  if (!target.needsPatch(probe.state)) {
-    log('shell patch: the installed shell is "' + probe.state + '" — run `node shell-patch/auto.cjs --repair` to fix it')
+  // STALE / MIXED must reach auto.cjs too. It is the only place that can prove
+  // the repair is safe (archive identical to the pristine backup outside this
+  // patch set) and rewrite the shell; before 0.7.4 this branch returned early,
+  // so an install that skipped postinstall — pnpm 10 reports
+  // ERR_PNPM_IGNORED_BUILDS for exactly that — could never repair an older
+  // shell revision at runtime, and Win10 stayed on the transparent window.
+  const repairable = target.needsRepair(probe.state)
+  if (!target.needsPatch(probe.state) && !repairable) {
+    log('shell patch: the installed shell is "' + probe.state + '" — nothing this hook can do')
     return
   }
   try {
@@ -186,7 +193,8 @@ function scheduleShellPatch(ctx) {
       windowsHide: true,
     })
     child.unref()
-    log('shell patch: the installed shell is stock — patching app.asar in the background; restart once it finishes')
+    log('shell patch: the installed shell is ' + (repairable ? 'on an older revision' : 'stock') +
+      ' — patching app.asar in the background; restart once it finishes')
   } catch (error) {
     log('shell patch: could not start the patcher (' + (error && error.message) + ')')
   }

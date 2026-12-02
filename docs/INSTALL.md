@@ -348,6 +348,13 @@ node node_modules/dsh-theme-mls-desktop/shell-patch/auto.cjs --check --app "<桌
   时才需要手动 `node shell-patch/auto.cjs --repair`（会连带丢掉对 `app.asar` 的
   其它手改，确认没有手改再跑），然后重启桌面端。
 
+**pnpm 10+ 报 `ERR_PNPM_IGNORED_BUILDS: dsh-theme-mls-desktop`**：pnpm 默认不执行
+依赖的 `postinstall`，所以"安装时就打壳补丁"这一步被跳过 —— 这不是装坏了，主题照常
+加载。0.7.4 起运行时的 `index.js` 钩子连 `STALE` 也会交给 `auto.cjs` 的安全判据
+（见上一条），所以**下一次启动**会自己补上陈旧补丁；想让它在安装当下就执行，在该
+profile 目录跑 `pnpm approve-builds`（勾选 `dsh-theme-mls-desktop`），或直接
+`node shell-patch/auto.cjs`。
+
 **页面看起来坏了（空白 / 把自己的 JS 当正文渲染）时**，先跑只读体检，别急着回退：
 
 ```bash
