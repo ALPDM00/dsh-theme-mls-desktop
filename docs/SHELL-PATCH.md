@@ -144,6 +144,27 @@ Windows 上得自己补。这段补丁因此写进文档本身：首帧就透明
 `createMainWindow`、`webviewTag` 块、`hideMainWindow` 尾巴、preload 的
 `markDocumentPlatform`、`dist/index.html` 的 `<head>`）一字未变。
 
+### 壳升级之后（2026-12-17，DSH `0.3.0-rc.3`）：electron import 锚点断裂
+
+0.3.0-rc.3 把 `lib/main.js` 的 electron import 列表改成了
+`protocol, session, sharedTexture, shell, systemPreferences`。旧的 `main: import screen`
+锚点 0 命中，`apply.cjs` 在真正写盘前就整体拒绝，症状又回到同时出现的那三条：
+**窗口不透明、不最大化、右上角原生按钮在启动动画上回来**。
+
+修复不再去改 import 列表：启动闪屏用的 `screen` 改从 bundle 自带的 `__require`
+（`createRequire(import.meta.url)`，在 `lib/main.js` 顶部）取，删除 `main: import screen`
+条目；同时删除两条 2026-11-29 留下的 no-op 锚点（`anchor === replacement`，不产生
+任何 payload，只会在原版壳改动时让整包失败）。新修订：
+`lib/main.js` = `aed0210781f4`、`lib/preload-app.cjs` = `e5f75d714852`、
+`dist/index.html` = `f8c1b04ac171`。
+
+**设置 › 主题设置 › 最末尾新增「重新安装 / 修复启动动画」按钮**。它调用宿主的
+`GET /dsh-mls-shell/state` 与 `POST /dsh-mls-shell/repair`（`shell-patch/service.cjs`
+→ 子进程 `repair-run.cjs` → `auto.cjs --json`），因此下次壳更新让补丁过期时不必
+找终端：点一下、等状态变成「已安装」、再从托盘完全退出并重新打开即可。路由带
+同源 / 回环栅栏，并且只有插件确实跑在桌面安装内时才 `available`。按钮走的是与
+启动钩子相同的 `auto.cjs` 安全判据；`stale` 且无法证明可安全回滚时不会强写。
+
 ### 壳升级之后（2026-11-16，DSH `0.2.2-rc.3`）：只剩"不透明"
 
 rc.3 新增了两处 Windows 背景色写入：

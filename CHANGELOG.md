@@ -5,6 +5,39 @@
 次版本号 = 向后兼容的新功能；
 修订号 = 向后兼容的 bug 修复。
 
+## [0.7.6] - 2026-12-17
+
+### 修复
+
+- **POI 图标与子区域文字现在跟随「背景动画 → 透明度」滑块**（`src/scene/engine-scene.js`）：
+  2D 覆盖层的透明度原来只乘了入场淡入系数 `state.alpha`，没有乘 `state.opts.opacity`，
+  所以滑块拉到很低时 POI / 子区域仍停在 90–95% 的可见度（同一帧里 WebGL 线框与热区
+  早已一起变淡）。现在 `drawMarkers()` 与线框、热区使用同一组
+  `state.alpha * state.opts.opacity`，三个图层一起跟随透明度。
+- `check.cjs` 增加对应断言，防止 2D 覆盖层再次漏乘透明度。
+
+## [0.7.5] - 2026-12-17
+
+**DSH 0.3.0-rc.3 又换了壳：electron import 列表多出 `sharedTexture`，旧补丁的
+`main: import screen` 锚点直接 0 命中，透明启动 / 启动最大化 / 隐藏右上角按钮
+全部失效。此次同时把壳补丁改得更耐换壳，并在设置页末尾加了「重新安装 / 修复启动动画」。**
+
+### 修复
+
+- **适配 DSH 0.3.0-rc.3 的壳**（`shell-patch/patches.cjs`）：不再改主进程的
+  electron import 列表；启动闪屏用的 `screen` 改从 bundle 自带的 `__require`
+  （`createRequire(import.meta.url)`）取，删除 `main: import screen` 条目。
+  同时删掉两条已经不起作用的 no-op 锚点 —— 它们只会在原版壳改动时让整包补丁
+  失败。`lib/main.js` 的 revision 现为 `aed0210781f4`。实测：在 0.3.0-rc.3 上
+  `auto.cjs` 能把它从 `unpatched` 打到 `current`；旧修订也能安全自动 repair。
+- **设置 › 主题设置 › 最末尾新增「重新安装 / 修复启动动画」**：显示壳补丁状态
+  （已安装 / 未安装 / 待修复 / 无法识别）和一句说明；点按钮走宿主
+  `POST /dsh-mls-shell/repair`，在后台子进程里运行 `auto.cjs`（旧修订仅在
+  pristine 判据通过时先安全回滚再重打），完成后提示从托盘完全退出并重新打开。
+  宿主侧新增 `shell-patch/service.cjs`、`shell-patch/repair-run.cjs`；路由带
+  同源 / 回环栅栏，且只有插件确实跑在桌面安装内时才可用。`DSH_THEME_AUTO_PATCH=0`
+  只关自动钩子，不关这个用户显式触发的按钮。
+
 ## [0.7.4] - 2026-12-03
 
 **补 0.7.3 的漏口：运行时钩子遇到 STALE 仍然不调用 auto.cjs，pnpm 又跳过 postinstall，

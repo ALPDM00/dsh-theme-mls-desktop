@@ -1237,6 +1237,14 @@ window.__ModuleLoader__.load({
         '.mar-set-row button:focus-visible{outline:1px solid var(--mar-accent);outline-offset:2px;}',
         '.mar-set-note{min-height:14px;margin:-4px 0 6px;padding-left:124px;}',
         '.mar-set-note span{font-size:11px;line-height:14px;opacity:.72;}',
+        '/* 启动动画修复（2026-12-17）：设置页最末尾的重装入口。壳补丁在 */',
+        '/* app.asar 里，DSH 每次更新都会把它换回原版；这个按钮让用户不必 */',
+        '/* 找终端，直接让宿主重新运行 shell-patch。 */',
+        '.mar-set-shell-repair-row{gap:12px;}',
+        '#mar-shell-repair{flex:0 0 auto;padding:6px 12px;}',
+        '#mar-shell-repair:disabled{opacity:.5;cursor:wait;}',
+        '#mar-shell-verdict{flex:1;min-width:0;text-align:right;font-size:12px;opacity:.8;}',
+        '.mar-set-shell-repair-note{padding-left:0;}',
         '/* the nav cells — OURS and THE HOST\'S — and the pane switch. Hover AND',
         '   selected are ours, because the host paints its own "active" cell the',
         '   panel colour and that reads as nothing. Both states are green, but in',
@@ -4934,6 +4942,7 @@ try {
           }
           if (pane.parentNode !== panel) panel.appendChild(pane);
           syncPane(pane);
+          if (typeof pane.__marShellRefresh === 'function') pane.__marShellRefresh();
           updateRender();
           pane.style.visibility = 'visible';
           pane.style.pointerEvents = 'auto';
@@ -5119,6 +5128,18 @@ try {
             '<div class="mar-set-row mar-set-switch"><label for="mar-billing">启用</label>' +
             '<input type="checkbox" class="mar-switch" id="mar-billing">' +
             '<span class="mar-val" data-val="billing"></span></div>' +
+          '</div>' +
+          // 启动动画修复（2026-12-17）：设置 > 主题设置 的最末尾。
+          // DSH 更新会把 app.asar 换回原版，透明启动 / 全屏启动 / 隐藏右上角
+          // 按钮就一起失效。这个按钮是宿主 shell-patch/service.cjs 的入口：
+          // 重新运行 auto.cjs（必要时先安全回滚），结果会说明何时需要重启。
+          '<div class="mar-set-group mar-set-shell">' +
+            '<div class="mar-set-head">启动动画修复</div>' +
+            '<div class="mar-set-row mar-set-shell-repair-row">' +
+              '<button type="button" id="mar-shell-repair">重新安装 / 修复启动动画</button>' +
+              '<span class="mar-val" id="mar-shell-verdict"></span>' +
+            '</div>' +
+            '<div class="mar-set-row mar-set-note mar-set-shell-repair-note"><span id="mar-shell-note"></span></div>' +
           '</div>';
 
         var seg = pane.querySelector('.mar-seg');
@@ -5141,6 +5162,10 @@ try {
         var scenePoiIn = pane.querySelector('#mar-scene-poi');
         var sceneSubIn = pane.querySelector('#mar-scene-sub');
         var sceneHotIn = pane.querySelector('#mar-scene-hot');
+        var shellRepairBtn = pane.querySelector('#mar-shell-repair');
+        var shellVerdictEl = pane.querySelector('#mar-shell-verdict');
+        var shellNoteEl = pane.querySelector('#mar-shell-note');
+        var shellRepairBusy = false;
 
         // 星球背景（TAU CETI IV）：四个控件都写自己的存储键，改动后只走
         // bgApplyMode()/sceneApply() —— 背景层换不换、引擎挂不挂都在那两处。
@@ -5377,6 +5402,118 @@ var head =
             syncPane(pane);
           });
         }
+
+        // 启动动画修复（2026-12-17）：宿主路由 /dsh-mls-shell 的 UI 半边。
+        // 状态与动作都委托给 shell-patch/service.cjs；页面自己不判断版本，
+        // 也不直接接触 app.asar。GET /state 在每次打开主题设置时刷新；按钮
+        // 发 POST /repair 并等待后端子进程完成（通常几十秒）。
+        function shellSetVerdict(state) {
+          var labels = {
+            current: '已安装', unpatched: '未安装', stale: '待修复', mixed: '待修复',
+            unreadable: '无法识别', working: '正在修复'
+          };
+          if (!shellVerdictEl) return;
+          shellVerdictEl.textContent = labels[state] || '';
+          shellVerdictEl.setAttribute('data-state', state || '');
+        }
+        function shellSetNote(text, busy) {
+          if (shellNoteEl) shellNoteEl.textContent = text || '';
+          if (shellRepairBtn) {
+            shellRepairBtn.disabled = !!busy;
+            shellRepairBtn.textContent = busy ? '正在修复…' : '重新安装 / 修复启动动画';
+            shellRepairBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+          }
+        }
+        function shellShowSnapshot(s) {
+          if (!s || s.available !== true) {
+            shellSetVerdict('');
+            shellSetNote(s && s.error ? '仅桌面端可用：' + s.error : '仅桌面端可用。', false);
+            return;
+          }
+          shellSetVerdict(s.state);
+          if (s.state === 'current') {
+            shellSetNote('壳补丁已安装。如刚更新过 DSH，请从托盘完全退出后重新打开。', false);
+          } else if (s.state === 'unpatched') {
+            shellSetNote('当前为原版壳：透明启动、全屏启动和右上角三个按钮的修复尚未安装。点上面的按钮安装。', false);
+          } else if (s.state === 'stale' || s.state === 'mixed') {
+            shellSetNote('检测到旧版壳补丁。点上面的按钮尝试安全修复。', false);
+          } else {
+            shellSetNote('无法识别当前 DSH 壳版本；可能需要更新本插件。', false);
+          }
+        }
+        function shellRefresh() {
+          if (shellRepairBusy || !shellVerdictEl) return;
+          if (typeof fetch !== 'function') {
+            shellSetNote('当前页面没有修复接口。', false);
+            return;
+          }
+          shellSetNote('正在检查壳补丁状态…', false);
+          var req;
+          try {
+            req = fetch('/dsh-mls-shell/state', { cache: 'no-store', credentials: 'same-origin' });
+          } catch (e) {
+            shellSetNote('无法读取修复状态：' + String((e && e.message) || e), false);
+            return;
+          }
+          req.then(function (res) {
+            return res.json().catch(function () { return { ok: false, error: 'HTTP ' + res.status }; });
+          }).then(function (s) {
+            if (!s || s.ok !== true) throw new Error((s && s.error) || 'HTTP');
+            shellShowSnapshot(s);
+          }).catch(function (e) {
+            shellSetVerdict('');
+            shellSetNote('无法读取修复状态：' + String((e && e.message) || e) + '（请确认插件已更新并重启桌面端）', false);
+          });
+        }
+        if (shellRepairBtn) {
+          shellRepairBtn.addEventListener('click', function () {
+            if (shellRepairBusy) return;
+            if (typeof fetch !== 'function') {
+              shellSetNote('当前页面没有修复接口。', false);
+              return;
+            }
+            shellRepairBusy = true;
+            shellSetVerdict('working');
+            shellSetNote('正在重新安装 / 修复壳补丁（需要几十秒），请不要关闭窗口…', true);
+            var req;
+            try {
+              req = fetch('/dsh-mls-shell/repair', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}',
+                cache: 'no-store'
+              });
+            } catch (e) {
+              shellRepairBusy = false;
+              shellSetVerdict('');
+              shellSetNote('修复失败：' + String((e && e.message) || e), false);
+              return;
+            }
+            req.then(function (res) {
+              return res.json().catch(function () { return { ok: false, reason: 'HTTP ' + res.status }; });
+            }).then(function (result) {
+              shellRepairBusy = false;
+              if (result && result.ok) {
+                shellShowSnapshot({ available: true, state: (result.after && result.after.state) || 'current' });
+                if (result.already) {
+                  shellSetNote('壳补丁已经是当前版本，无需重装。若效果仍不对，请从托盘完全退出后重新打开。', false);
+                } else {
+                  shellSetNote('修复完成：壳补丁已写入。请从托盘完全退出 DeepSeek Harness，再重新打开；新窗口才会生效。', false);
+                }
+              } else {
+                var afterState = result && result.after && result.after.state;
+                shellSetVerdict(afterState || '');
+                shellSetNote('修复失败：' + String((result && result.reason) || '未知错误') + ' 可查看 shell-patch/auto-apply.log。', false);
+              }
+            }).catch(function (e) {
+              shellRepairBusy = false;
+              shellSetVerdict('');
+              shellSetNote('修复失败：' + String((e && e.message) || e), false);
+            });
+          });
+        }
+        pane.__marShellRefresh = shellRefresh;
         if (onClose) pane.__marClose = onClose;
         // Paint the CURRENT state into the parked pane as well: it is built and
         // hidden at mount time, so without this the first frame after the tab is

@@ -1,8 +1,8 @@
 // dsh-theme-mls-desktop — Host-side half.
 //
 // The theme itself is Client-side: every token, every rule and every animation
-// lands from `client.js`. This Host half owns exactly three things, all of them
-// about the interval *before* the theme's client bundle exists.
+// lands from `client.js`. This Host half owns the things that need a Host or
+// happen before the theme's client bundle exists.
 //
 // 1. The **pre-plugin interval**.
 //
@@ -34,6 +34,12 @@
 //    `shell-patch/`. Asking a user to run that by hand was the last manual step
 //    in installing this theme; `scheduleShellPatch()` below removes it. See
 //    `shell-patch/auto.cjs` for the whole contract.
+//
+// 4. The **settings repair route** (`/dsh-mls-shell/*`, 2026-12-17). The
+//    settings page's "重新安装 / 修复启动动画" button calls
+//    `shell-patch/service.cjs`, which probes the shell and spawns
+//    `repair-run.cjs` in a child process. It uses the same auto.cjs safety rules,
+//    with same-origin / loopback fencing and an inside-the-Desktop gate.
 //
 // The theme keeps the `mar-` namespace it was built with: it is a naming choice
 // inside one package, not a second identity to maintain.
@@ -322,6 +328,14 @@ async function apply(ctx) {
     registerSceneRoutes(ctx, log)
   } catch (error) {
     log('scene: route unavailable (' + String((error && error.message) || error) + ')')
+  }
+  // The settings page's "重新安装 / 修复启动动画" button talks to this route.
+  // It runs the same shell-patch auto.cjs as the startup hook, but on demand and
+  // in a child process, so a user can recover without finding a terminal.
+  try {
+    require('./shell-patch/service.cjs').registerShellRepair(ctx, log)
+  } catch (error) {
+    log('shell repair: route unavailable (' + String((error && error.message) || error) + ')')
   }
   try {
     scheduleBilling(ctx, log)

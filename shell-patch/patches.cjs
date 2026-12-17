@@ -178,7 +178,7 @@ const MAIN_HANDLER = [
   '\t\t\t\tclearTimeout(pendingMainShowTimer);',
   '\t\t\t}',
   '\t\t\tpendingMainShowTimer = setTimeout(flushMainShow, 20000);',
-  '\t\t\tconst workArea = screen.getPrimaryDisplay().workArea;',
+  '\t\t\tconst workArea = __require("electron").screen.getPrimaryDisplay().workArea;',
   '\t\t\tconst splash = new BrowserWindow({',
   '\t\t\t\tx: workArea.x,',
   '\t\t\t\ty: workArea.y,',
@@ -506,13 +506,13 @@ const RAW_PATCHES = [
     anchor: TRANSPARENT_HELPER_TAIL,
     replacement: `${TRANSPARENT_HELPER_TAIL}${MAXIMIZE_SUPPORT}`,
   },
-  {
-    name: 'main: import screen',
-    file: 'lib/main.js',
-    already: 'protocol, screen, session',
-    anchor: 'protocol, session, shell, systemPreferences } from "electron";',
-    replacement: 'protocol, screen, session, shell, systemPreferences } from "electron";',
-  },
+  // 2026-12-17 — DSH 0.3.0-rc.3 rewrote the electron import list (it now
+  // interleaves `sharedTexture` between session and shell). The old
+  // "main: import screen" entry anchored on that exact list and made the whole
+  // patch abort while the shell was still stock. The splash code now takes
+  // `screen` from the bundle's own `__require` (createRequire(import.meta.url),
+  // defined at the top of lib/main.js) so changing the import list again can
+  // never silently disable transparency / maximization / caption hiding.
   {
     name: 'main: open maximized',
     file: 'lib/main.js',
@@ -527,26 +527,13 @@ const RAW_PATCHES = [
     anchor: '\t\t\twebviewTag: primary,\n\t\t\tdevTools: true\n\t\t}',
     replacement: '\t\t\twebviewTag: primary,\n\t\t\tdevTools: true\n\t\t},\n\t\t...transparentWindowOptions()',
   },
-  {
-    // 2026-11-29 -- the main window is OPAQUE (no transparent:true), so these
-    // two background-color entries are no longer needed. The stock opaque fill
-    // is exactly what we want: a normal window with working maximize/restore
-    // and Aero Snap. The boot animation runs in a separate splash window.
-    // These entries are KEPT as no-ops (anchor === replacement) so that the
-    // `already` guard does not think an already-patched shell is out of date.
-    name: 'main: background repaint (no-op, main window is opaque)',
-    file: 'lib/main.js',
-    already: MARKER,
-    anchor: '\t\tconst updateBackground = () => {\n\t\t\tif (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill());\n\t\t};',
-    replacement: '\t\tconst updateBackground = () => {\n\t\t\tif (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill());\n\t\t};',
-  },
-  {
-    name: 'main: workspace entry background (no-op, main window is opaque)',
-    file: 'lib/main.js',
-    already: MARKER,
-    anchor: '\tif (process.platform === "win32") window.setBackgroundColor(chromeFallbackFill());',
-    replacement: '\tif (process.platform === "win32") window.setBackgroundColor(chromeFallbackFill());',
-  },
+  // 2026-12-17 — the two 2026-11-29 no-op entries (anchor === replacement for
+  // the old opaque-background edits) have been removed. They contributed
+  // nothing to the payload but still demanded that two stock blocks keep
+  // their exact text; after the 0.3.0-rc.3 import change proved a single
+  // unrelated stock edit can abort the whole patch, keeping dead anchors is
+  // not worth the fragility. The revision digest still identifies old shells
+  // as stale, and auto.cjs can repair them safely.
   {
     name: 'main: defer workspace show for boot splash',
     file: 'lib/main.js',

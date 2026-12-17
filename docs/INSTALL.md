@@ -281,10 +281,17 @@ node <那个 dsh 安装>/node_modules/@deepseek-ai/dsh/lib/bin.js --profile desk
 | --- | --- | --- |
 | `postinstall` → `auto.cjs --quiet --lenient` | 安装器跑生命周期脚本时 | 安装期间，**下一次启动就已经生效** |
 | `index.js` 的 `scheduleShellPatch()` → 分离子进程跑 `auto.cjs` | 插件被加载时 | 每次启动都会问一次，但已经打过就直接返回 |
+| 设置 › 主题设置 › 最末尾「重新安装 / 修复启动动画」 | 用户点击（0.7.5 起） | 任意时候；完成后仍需从托盘完全退出再重新打开 |
 
 第二条是兜底，而且**经常是唯一真正生效的一条**：pnpm 会拦 `postinstall`（见上文
 `ERR_PNPM_IGNORED_BUILDS`），`link:` 依赖也**不跑**生命周期脚本。两条都不需要用户知道
 `shell-patch/` 的存在。
+
+第三条是给「DSH 更新后再把壳补丁冲掉」准备的：按钮先 `GET /dsh-mls-shell/state`
+显示状态（已安装 / 未安装 / 待修复 / 无法识别），点了以后宿主在子进程里运行
+`shell-patch/auto.cjs`（旧修订只在 pristine 判据通过时先回滚再重打），完成后页面
+会提示从托盘完全退出并重新打开。它只在桌面端、且进程确实跑在安装目录内时可用；
+`DSH_THEME_AUTO_PATCH=0` 只关自动钩子，不会拦住这个显式按钮。
 
 补丁**只改三处**（2026-10-11 用游标逐文件比对补丁前后的 `app.asar` 得到）：
 

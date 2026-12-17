@@ -553,7 +553,10 @@
     if (!preset || preset.kind !== 'map' || !state.poiData) return;
     var data = state.poiData[state.place];
     if (!data) return;
-    var a = state.alpha;
+    // 透明度旋钮也要压住 POI 图标与子区域文字：2D 覆盖层原来只乘入场
+    // 淡入系数 state.alpha，滑块拉到很低时它们仍停在 90–95% 可见度
+    // （WebGL 线框与热区一直乘的是 state.alpha * state.opts.opacity）。
+    var a = state.alpha * state.opts.opacity;
     if (a <= 0.01) return;
     var dpr = Math.min(global.devicePixelRatio || 1, 2);
     var toPx = function (p) { return p * Math.max(0.75, dpr); };
