@@ -308,7 +308,11 @@
         rect(0, i, 1568, 2, 'rgba(0,0,0,' + (0.12 + 0.11 * Math.sin(i * 0.42)) + ')');
     } else {
       c.fillStyle = f < 130 ? tiles[Object.keys(tiles).findLast((t) => t <= f)] : blue;
-      for (const r of blocks[1]) c.fillRect(...r);
+      // Rasterise the union once. Separate antialiased rows leave partially
+      // transparent pixels along their shared edges at fractional zoom.
+      c.beginPath();
+      for (const r of blocks[1]) c.rect(...r);
+      c.fill();
     }
     c.restore();
   }
@@ -410,24 +414,98 @@
     [90, 194, 196, 199, 202, 210, 217, 231, 249, 275, 320, 410, 540, 800],
     [92, 142, 144, 145, 147, 151, 155, 162, 175, 189, 218, 265, 310, 390],
     [95, 112, 113, 114, 115, 118, 120, 124, 132, 140, 155, 190, 210, 246, 295],
-    [98, 93, 93, 94, 95, 97, 98, 101, 106, 111, 120, 140, 151, 176, 203, 237, 278],
-    [92, 79, 80, 80, 81, 82, 83, 85, 89, 92, 98, 111, 118, 132, 147, 171, 190, 216, 255],
+    null, // The second innermost outline shares its neighbours' motion.
+    [92, 79, 80, 80, 81, 82, 83, 85, 89, 92, 98, 111, 118, 132, 147, 171, 190, 216, 255, 345],
   ];
-  const times = [98, 150, 180, 210, 230, 240, 250, 260, 270, 280, 290, 295, 300, 305, 308, 311, 312, 314];
-  function frames(f) {
-    for (const [start, ...widths] of outlines) {
-      if (f < start) continue;
-      const w =
-          4 *
-          scaleAt(
-            f,
-            widths.map((v, i) => [times[i], v]),
-          ),
-        h = w * 0.453;
-      if (w > 970) continue;
-      c.strokeStyle = '#48ff3e';
-      c.lineWidth = 3.6;
-      c.strokeRect(960 - w, 540 - h, 2 * w, 2 * h);
+  const times = [98, 150, 180, 210, 230, 240, 250, 260, 270, 280, 290, 295, 300, 305, 308, 311, 312, 314, 317];
+  // Measured widths were rounded at 480px. Collapse equal samples into one
+  // knot so quantization does not introduce a pause during the slow push.
+  function outlineCurve([start, ...widths], offset = 0, initialRate) {
+    const knots = [];
+    widths.forEach((width, i) => {
+      const prev = knots.at(-1);
+      if (prev && prev.width === width) {
+        if (knots.length > 1) prev.time = (prev.time + times[offset + i]) / 2;
+      } else {
+        knots.push({ time: i ? times[offset + i] : start, width });
+      }
+    });
+    // Monotone cubic Hermite interpolation. Both sides of a knot share
+    // a tangent, and the harmonic mean prevents overshoot.
+    const rates = knots.slice(1).map((k, i) => (k.width - knots[i].width) / (k.time - knots[i].time));
+    knots.forEach((k, i) => {
+      const a = rates[i - 1], b = rates[i];
+      k.rate = i === 0 ? b : b === undefined ? a : (2 * a * b) / (a + b);
+    });
+    if (initialRate !== undefined) knots[0].rate = initialRate;
+    const sample = (time) => {
+      if (time < start) return 0;
+      const i = knots.findIndex((k) => k.time > time);
+      if (i < 0) return 0;
+      const a = knots[i - 1], b = knots[i];
+      const span = b.time - a.time, t = (time - a.time) / span;
+      return a.width + (b.width - a.width) * t * t * (3 - 2 * t)
+        + span * t * (1 - t) * ((1 - t) * a.rate - t * b.rate);
+    };
+    return Object.assign(sample, { knots });
+  }
+  const curves = outlines.map(row => row && outlineCurve(row));
+  // Keep the two gaps in a fixed ratio while all three rings are visible.
+  // Independent easing can reverse one gap even when every radius grows.
+  const between = (inner, outer) => inner + (outer - inner) * 0.42;
+  const exitIndex = times.indexOf(305);
+  // Continue at the same speed when the outer neighbour exits at F305.
+  const [innerExit, outerExit] = [4, 2].map(i => curves[i].knots.find(k => k.time === 305));
+  const exitWidth = between(innerExit.width, outerExit.width);
+  const exitRate = between(innerExit.rate, outerExit.rate);
+  const exitCurve = outlineCurve([305, exitWidth, 237, 278, 340], exitIndex, exitRate);
+  curves[3] = time => {
+    if (time < 98) return 0;
+    if (time >= 305) return exitCurve(time);
+    return between(curves[4](time), curves[2](time));
+  };
+  let frameLayer, framePath, innerEdges;
+  function frames(time) {
+    if (time < 90 || window.__mbSplashHost) return;
+    if (time >= times.at(-1)) {
+      if (frameLayer) frameLayer.remove();
+      frameLayer = framePath = innerEdges = null;
+      return;
+    }
+    // Rasterize thin strokes at display resolution instead of resampling
+    // a 1920px bitmap. The viewBox uses the same centered fit as the canvas.
+    if (!frameLayer) {
+      const ns = 'http://www.w3.org/2000/svg';
+      frameLayer = document.createElementNS(ns, 'svg');
+      frameLayer.setAttribute('viewBox', '-960 -540 1920 1080');
+      frameLayer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+      framePath = document.createElementNS(ns, 'path');
+      framePath.style.cssText = 'fill:none;stroke:#48ff3e;stroke-width:3.6;shape-rendering:geometricPrecision';
+      frameLayer.appendChild(framePath);
+      // Feather just the moving rim of this ring. Separate strokes avoid
+      // quantizing the whole compound path as its outer bounds change.
+      innerEdges = [[5.6, 0.22], [4.1, 0.6], [2.8, 1]].map(([width, opacity]) => {
+        const edge = framePath.cloneNode(false);
+        edge.style.strokeWidth = width;
+        edge.style.strokeOpacity = opacity;
+        frameLayer.appendChild(edge);
+        return edge;
+      });
+      canvas.parentNode.appendChild(frameLayer);
+    }
+    let path = '';
+    let inner = '';
+    for (const [index, widthAt] of curves.entries()) {
+      const w = widthAt(time) * 4;
+      if (!w) continue;
+      const h = w * 0.453;
+      const d = `M${-w} ${-h}H${w}V${h}H${-w}Z`;
+      if (index === 3) inner = d;
+      else path += d;
+    }
+    framePath.setAttribute('d', path);
+    for (const edge of innerEdges) {
+      if (edge.getAttribute('d') !== inner) edge.setAttribute('d', inner);
     }
   }
   function brand(f) {
@@ -489,14 +567,15 @@
     if (!window.__mbSplashHost && f >= 50 && f <= 322) {
       field(f);
       details(f);
-      frames(f);
     }
     brand(f);
     c.restore();
   }
-  function advance() {
+  function advance(timestamp) {
     if (stopped) return;
-    const f = Math.floor((performance.now() - startTime) * 0.06);
+    const time = Math.max(0, ((timestamp ?? performance.now()) - startTime) * 0.06);
+    const f = Math.floor(time);
+    if (time < times.at(-1) || frameLayer) frames(time);
     if (f !== lastFrame) {
       draw(f);
       lastFrame = f;
@@ -505,7 +584,11 @@
       handed = true;
       forceTransparent(false);
       if (window.__mbSplashOnly) {
-        document.title = '__MAR_SPLASH_HANDOVER__';
+        // Present the opaque frame before Windows begins showing the main window.
+        document.body.style.setProperty('background', blue, 'important');
+        raf = requestAnimationFrame(() => {
+          if (!stopped) document.title = '__MAR_SPLASH_HANDOVER__';
+        });
         return;
       }
     }
@@ -519,6 +602,7 @@
   };
   window.__mbIntroStop = function () {
     stopped = true;
+    if (frameLayer) frameLayer.remove();
     cancelAnimationFrame(raf);
     forceTransparent(false);
     assertRestoreSteps();
@@ -526,6 +610,9 @@
     window.__mbIntroStop = null;
   };
   window.__mbIntroStart();
-  if (!window.__mbSplashHost) makeTiles();
+  if (window.__mbSplashHost) {
+    // Hidden windows can miss animation frames before their first show.
+    rect(0, 0, canvas.width, canvas.height, blue);
+  } else makeTiles();
   raf = requestAnimationFrame(advance);
 })();
