@@ -286,10 +286,12 @@ function classifyPatch(original, current, patch) {
 function applyPatch(text, patch) {
   const crlf = text.includes('\r\n');
   const body = crlf ? text.replace(/\r\n/gu, '\n') : text;
-  const anchor = crlf ? patch.anchor.replace(/\r\n/gu, '\n') : patch.anchor;
-  const replacement = crlf ? patch.replacement.replace(/\r\n/gu, '\n') : patch.replacement;
-
-  const hits = countOccurrences(body, anchor);
+  const candidates = patch.variant ? [patch, patch.variant] : [patch];
+  const matches = candidates.map((candidate) => {
+    const anchor = candidate.anchor.replace(/\r\n/gu, '\n');
+    return { anchor, replacement: candidate.replacement.replace(/\r\n/gu, '\n'), hits: countOccurrences(body, anchor) };
+  });
+  const hits = matches.reduce((total, match) => total + match.hits, 0);
   if (hits === 0 && patch.optional === true) return text;
   if (hits !== 1) {
     throw new Error(`anchor for "${patch.name}" occurs ${hits} times in ${patch.file} (expected exactly 1) — the shell build changed`);
@@ -298,6 +300,7 @@ function applyPatch(text, patch) {
   // fragment are written literally. With a string replacement they are pattern
   // syntax: a payload that happens to contain one would silently write a
   // different block while still passing the `already` test below.
+  const { anchor, replacement } = matches.find((match) => match.hits === 1);
   const patched = body.replace(anchor, () => replacement);
   if (!patched.includes(patch.already)) {
     throw new Error(`"${patch.name}" did not introduce its marker — refusing to continue`);
@@ -369,7 +372,7 @@ function main(argv = process.argv.slice(2)) {
         const text = fs.readFileSync(path.join(scratch, ...patch.file.split('/')), 'utf8');
         const body = text.replace(/\r\n/gu, '\n');
         const anchor = patch.anchor.replace(/\r\n/gu, '\n');
-        console.log(`[dump] ${patch.name}: ${countOccurrences(body, anchor)} hits`);
+        console.log(`[dump] ${patch.name}: ${countOccurrences(body, anchor) + (patch.variant ? countOccurrences(body, patch.variant.anchor) : 0)} hits`);
       }
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });

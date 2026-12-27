@@ -255,6 +255,13 @@ const APPEARANCE_ANCHOR = [
   '\t\t});',
 ].join('\n');
 
+// 0.4.0-rc.1 sends two colors and uses a single-statement Windows guard.
+// Expand that guard so the shared IPC insertion stays within Windows scope.
+const appearance04 = (text) => text.replace('(event, _language, color, symbolColor)', '(event, color, symbolColor)');
+const APPEARANCE_04 = appearance04(APPEARANCE_ANCHOR)
+  .replace(/^\t/gm, '')
+  .replace('\tipcMain.on(', '\tif (process.platform === "win32") ipcMain.on(');
+
 /**
  * Fragment replacing APPEARANCE_ANCHOR: the same handler, plus the two pieces of
  * state that let the boot animation win.
@@ -551,6 +558,10 @@ const RAW_PATCHES = [
     already: 'let bootChromeSuppressed = false;',
     anchor: APPEARANCE_ANCHOR,
     replacement: MAIN_CAPTION_STATE,
+    variant: {
+      anchor: APPEARANCE_04,
+      replacement: '\tif (process.platform === "win32") {\n' + appearance04(MAIN_CAPTION_STATE) + '\n\t}',
+    },
   },
   {
     name: 'main: boot chrome IPC',
@@ -600,7 +611,8 @@ const TARGET_FILES = [...new Set(RAW_PATCHES.map((patch) => patch.file))];
  * @returns {string} 12 hex characters, or '' for a file no entry targets
  */
 function revisionOf(file) {
-  const bodies = RAW_PATCHES.filter((patch) => patch.file === file).map((patch) => patch.replacement);
+  const bodies = RAW_PATCHES.filter((patch) => patch.file === file).flatMap((patch) =>
+    patch.variant ? [patch.replacement, patch.variant.replacement] : [patch.replacement]);
   if (bodies.length === 0) return '';
   return crypto.createHash('sha256').update(bodies.join('\n')).digest('hex').slice(0, 12);
 }
@@ -625,6 +637,10 @@ function stamp(text, file) {
 
 const PATCHES = RAW_PATCHES.map((patch) => ({
   ...patch,
+  ...(patch.variant && { variant: {
+    anchor: stamp(patch.variant.anchor, patch.file),
+    replacement: stamp(patch.variant.replacement, patch.file),
+  } }),
   anchor: stamp(patch.anchor, patch.file),
   replacement: stamp(patch.replacement, patch.file),
   already: stamp(patch.already, patch.file),

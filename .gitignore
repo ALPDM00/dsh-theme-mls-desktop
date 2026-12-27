@@ -51,3 +51,6 @@ preview.html
 
 # Git push kit's local CA/config (machine-specific, never commit)
 .dsh-github/
+
+# Local review file contains desktop screenshots.
+/启动动画-预览.html

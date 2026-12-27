@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 139 83" width="139" height="83"
+     role="img" aria-label="四角相互咬合的棋盘格网图案（透明背景）">
+  <!-- 背景已移除：删除本文件即可得到透明底版本。
+       需要实色底时，在本元素前插入：
+       <rect width="139" height="83" fill="#1214A9"/>   实色
+       <rect width="139" height="83" fill="url(#bg)"/>  渐变（需同时保留 defs） -->
+  <g fill="#E3EDED">
+    <!-- r0 --> <rect x="51" y="15.75" width="18" height="6.25"/>
+    <!-- r0 --> <rect x="87" y="15.75" width="32" height="6.25"/>
+    <!-- r1 --> <rect x="19" y="22.0"  width="32" height="6.25"/>
+    <!-- r1 --> <rect x="69" y="22.0"  width="18" height="6.25"/>
+    <!-- r2 --> <rect x="51" y="28.25" width="18" height="6.25"/>
+    <!-- r2 --> <rect x="87" y="28.25" width="32" height="6.25"/>
+    <!-- r3 --> <rect x="19" y="34.5"  width="32" height="6.25"/>
+    <!-- r3 --> <rect x="69" y="34.5"  width="18" height="6.25"/>
+    <!-- r4 --> <rect x="51" y="40.75" width="18" height="6.25"/>
+    <!-- r4 --> <rect x="87" y="40.75" width="32" height="6.25"/>
+    <!-- r5 --> <rect x="19" y="47.0"  width="32" height="6.25"/>
+    <!-- r5 --> <rect x="69" y="47.0"  width="18" height="6.25"/>
+    <!-- r6 --> <rect x="51" y="53.25" width="18" height="6.25"/>
+    <!-- r6 --> <rect x="87" y="53.25" width="32" height="6.25"/>
+    <!-- r7 --> <rect x="19" y="59.5"  width="32" height="6.25"/>
+    <!-- r7 --> <rect x="69" y="59.5"  width="18" height="6.25"/>
+  </g>
+</svg>

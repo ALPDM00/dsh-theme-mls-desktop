@@ -144,6 +144,12 @@ Windows 上得自己补。这段补丁因此写进文档本身：首帧就透明
 `createMainWindow`、`webviewTag` 块、`hideMainWindow` 尾巴、preload 的
 `markDocumentPlatform`、`dist/index.html` 的 `<head>`）一字未变。
 
+### DSH 0.4.0-rc.1 的标题栏颜色回调
+
+插件 0.7.7 支持新版 `windowsAppearance(event, color, symbolColor)` 和旧版带语言参数的签名。新版将 Windows 判断写在监听器同一行。补丁恢复块级作用域，让颜色回调和启动窗口共用同一组状态。两个候选片段合计必须恰好命中一次，否则停止写入。
+
+DSH 更新会替换 `app.asar`。升级插件后，在主题设置内检查启动动画修复状态。显示已修复时，完全退出托盘中的 DSH 再重新打开即可。
+
 ### 壳升级之后（2026-12-17，DSH `0.3.0-rc.3`）：electron import 锚点断裂
 
 0.3.0-rc.3 把 `lib/main.js` 的 electron import 列表改成了

@@ -2,7 +2,7 @@
 
 > **一句话**：本主题**以**《失落星船：马拉松》(Marathon, Bungie)**为灵感**，
 > **不含**任何 Bungie / Marathon 的官方截图、渲染图、音频、模型或受保护字体；
-> 界面里每一个像素都由插件在运行时程序化生成 —— **唯一的例外**是设置页
+> 启动图形采用 Canvas 绘制，配合鲸鱼标记和四个 SVG 装饰。设置页
 > 「主题色」用的七张图形（`assets/factions/*.svg`：六个阵营标记 + 马拉松 LOGO），
 > 它们是维护者手绘的矢量重绘，见 §2 与 §3。
 
@@ -25,7 +25,7 @@
 | CSS（调色板 token、品牌点缀、启动覆盖层） | 在 `src/client.template.js` 里程序化生成 | MIT |
 | 启动覆盖层 CSS（`src/boot/boot.css`） | 程序化 + base64 内联图；无版权素材 | MIT |
 | 启动覆盖层图像（`assets/boot/green-logo.png`、`blue-pixel.png`、`invert-blue-pixel.png`） | 把 DeepSeek 公司品牌标记程序化重绘为 PNG，用于启动转场 | DeepSeek 品牌标记 —— 合理引用；**不是** Bungie / Marathon |
-| ~~FUI 字符（准星、角标、数据牌）~~ | 已于 2026-09-18 随铭牌层一起移除 | MIT |
+| 启动装饰（`assets/boot/{icon,label,pattern,pm1829}.svg`） | 维护者提供的定位图标、竖排标签、棋盘格和 PM1829 字形 | 构建时内联。启动动画不包含参考视频或桌面截图。 |
 | `Maratype.otf` | 启动覆盖层的装饰字体，**由维护者随包分发**，以保证所有人渲染一致 | 见 §3（权利与下架承诺） |
 | `assets/factions/*.svg`（马拉松LOGO）与 `assets/swatches/*.png`（赛博艾克米 / 阿拉克尼 / 纽卡洛里 / 特莱克斯 / 米达 / 关口） | 设置页「主题色」那排色块的图案。**维护者手绘并像素化的重绘**：六个阵营符号（PNG 黑字蒙版）+ 默认色那格的马拉松 LOGO（矢量）；构建时（`scripts/build.cjs`）把 PNG 套进 366×237 的 SVG 色板、URL-encode 成 data URI 内联进 `client.js` | 指向 Bungie《Marathon》的符号 —— **合理引用的同人重绘，不是提取自游戏的美术**；与字体同一条下架承诺（见 §3）。想排掉就删 `assets/swatches/` 与 `assets/factions/` 并重新构建（那排色块会退回纯色填充） |
 | `assets/icons/*.png`（发送 / 停止 / 浅色 / 深色 / 开关开 / 开关关）与 `assets/run/figure-*.png`（空心 / 实心人形） | 界面控件的像素蒙版，维护者手绘；构建时 base64 内联进 `client.js`，通过 CSS mask / canvas 按主题墨色上色 | MIT（本项目原创） |

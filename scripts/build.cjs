@@ -245,12 +245,14 @@ const scenePoi = JSON.parse(fs.readFileSync(poiPath, 'utf8'));
 //  以后要恢复时把 paths 重新塞回 scenePayload 即可。
 
 const imgAssets = {
-  __IMG_BLUE_B64__:   path.join(root, 'assets', 'boot', 'blue-pixel.png'),
-  __IMG_GREEN_B64__:  path.join(root, 'assets', 'boot', 'green-logo.png'),
-  __IMG_INVERT_B64__: path.join(root, 'assets', 'boot', 'invert-blue-pixel.png')
+  __IMG_GREEN_B64__: 'green-logo.png',
+  __IMG_LABEL_B64__: 'label.svg',
+  __IMG_PM_B64__: 'pm1829.svg',
+  __IMG_ICON_B64__: 'icon.svg',
+  __IMG_PATTERN_B64__: 'pattern.svg'
 };
 Object.keys(imgAssets).forEach((token) => {
-  const p = imgAssets[token];
+  const p = path.join(root, 'assets', 'boot', imgAssets[token]);
   if (!fs.existsSync(p)) {
     console.error('[build] missing boot image:', p);
     process.exit(1);
@@ -260,13 +262,10 @@ Object.keys(imgAssets).forEach((token) => {
     process.exit(1);
   }
   const b64 = fs.readFileSync(p).toString('base64');
-  bootHtml = bootHtml.split(token).join('data:image/png;base64,' + b64);
+  const mime = p.endsWith('.svg') ? 'svg+xml' : 'png';
+  bootHtml = bootHtml.split(token).join('data:image/' + mime + ';base64,' + b64);
 });
 
-// The inverted-blue logo flickers from 1.20s for 0.25s — re-enabled 2026-10-02.
-// The asset is wired into the desktop cut's boot payload too; the transparent
-// window shows the user's wallpaper through the flicker rather than against a
-// black plate, but the user wanted the beat back.
 if (/__IMG_[A-Z_]+__/.test(bootHtml)) {
   console.error('[build] unreplaced image token remains in boot.html');
   process.exit(1);

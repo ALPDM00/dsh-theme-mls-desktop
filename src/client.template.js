@@ -1720,6 +1720,7 @@ window.__ModuleLoader__.load({
       var sceneCanvas = null, sceneMounted = false, sceneEngineTried = false;
       var sceneBad = '';        // 状态小字里的失败原因，'' = 正常
       var scenePlaceApplied = '';   // 已经下发给引擎的场景名（避免反复重播进入动画）
+      var sceneBootUntil = 0;
       var sceneBootWait = null, sceneBootTimer = null;   // 等启动揭幕收场的观察器 / 兜底定时器
       var sceneTrEl = null, sceneTrTimers = [];          // 兜底块阵与它的定时器
       var sceneWipeEl = null, sceneWipeRaf = 0;           // 官方过渡视频与它的 rAF
@@ -1819,7 +1820,7 @@ window.__ModuleLoader__.load({
       //  兜底：15s 后无论如何都挂（引擎死了 / 揭幕卡住，也不能永远没有背景）。
       function sceneBootPending() {
         if (typeof window === 'undefined' || !doc) return false;
-        if (doc.getElementById('dshMarBootHost')) return true;
+        if (Date.now() < sceneBootUntil || doc.getElementById('dshMarBootHost')) return true;
         if (doc.documentElement && doc.documentElement.hasAttribute('data-mar-boot')) return true;
         return false;
       }
@@ -5638,7 +5639,7 @@ var head =
       // 启动动画.html. Everything is injected as ONE self-contained host
       // (#dshMarBootHost, transparent, fixed, topmost, pointer-events:none) so it
       // can never interfere with the DSH app underneath. Lifecycle:
-      //   marathon engine ends -> __mbBootDone -> fade -> remove host
+      //   marathon engine ends -> __mbBootDone -> remove host
       //   watchdog (18s) guarantees the overlay can never stay stuck
       //   plugin dispose  -> bootCleanup() tears everything down
       //
@@ -6007,6 +6008,7 @@ var head =
             // window buttons, and must run even if the payload never started.
             try { if (window.__mbIntroStop) window.__mbIntroStop(); } catch (e) {}
             window.__mbBootDone = null;
+            window.__mbSplashHost = false;
           }
           if (host.parentNode) host.parentNode.removeChild(host);
           // #5: the host is the flag's ONLY justification. __mbIntroStop above
@@ -6027,7 +6029,11 @@ var head =
         // marathon engine calls this when its timeline fully finished
         window.__mbBootDone = function () {
           if (removed) return;
-          setTimeout(fadeOut, 250);   // brief hold before the fade
+          // At frame 623 the UI has been fully exposed for 32 frames already.
+          sceneBootUntil = Date.now() + Math.round((771 - 623) * 1000 / 60);
+          if (sceneBootTimer) clearTimeout(sceneBootTimer);
+          sceneBootTimer = setTimeout(sceneBootRelease, sceneBootUntil - Date.now() + 1);
+          teardown();
         };
 
         // safety net — if an engine crashed or rAF was throttled, never leave a

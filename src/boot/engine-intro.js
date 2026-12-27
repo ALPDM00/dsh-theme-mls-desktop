@@ -1,68 +1,11 @@
-/* ===========================================================================
- * dsh-theme-mls-desktop — Boot payload: intro stage engine + orchestrator
- * -----------------------------------------------------------------------------
- * Desktop cut of the standalone intro (启动动画.html). The timeline is not
- * duplicated here: every delay/duration is read back from the CSS custom
- * properties on #dshMarBootHost that the keyframes themselves use, so retiming
- * the reveal is a one-file change in src/boot/boot.css.
- *
- * Reveal contract (the whole point of this stage on desktop):
- *      first     the green whale logo, alone on a TRANSPARENT window
- *      then      caption -> the five HUI frames, one after another -> blue tile
- *      then      the blue tile zooms to full screen and hands over to the
- *                marathon stage through one opaque #mb-solid-bg beat
- *
- * Desktop-only duties handled here:
- *   - html/body/#root backgrounds are forced to `transparent` for the duration,
- *     so the Electron window's alpha surface is what shows the desktop.
- *   - the native Windows caption buttons are hidden for the animation and
- *     restored on every exit path (end, failure, dispose).
- *   - `window.__mbIntroStop()` is the single teardown hook the host driver calls
- *     on normal end, on the watchdog, and on plugin dispose.
- *
- * Every desktop-only step degrades to a no-op on a stock shell or in a browser:
- * `dshDesktopBoot.chrome` simply does not exist there, and the animation still
- * plays — just with the window's own chrome and background.
- *
- * If the marathon engine failed to load, the orchestrator still calls
- * window.__mbBootDone() so the overlay is never left stuck on screen.
- * ========================================================================= */
+// Both windows use this clock. Only the main renderer receives the reveal engine.
 (function () {
   'use strict';
-
-  var hostEl = document.getElementById('dshMarBootHost');
+  const hostEl = document.getElementById('dshMarBootHost');
   if (!hostEl) return;
-  function q(s) { return hostEl.querySelector(s); }
-
-  var HUI = [1, 2, 3, 4, 5];
-  var HUI_END_SCALE = 7, HUI_LAYER_STEP = 0.3;
-  var HUI_SPEED = 0.03, HUI_POWER = 6;
-  var BLUE_SPEED = 0.01, BLUE_POWER = 30;
-  var HOLD_MS = 1000;    // how long the flat blue plate sits before the handover
-  var LOGO_FADE_MS = 400;
-
-  var rafIds = [];
-  var timers = [];
-
-  // ---- timeline read back from CSS ------------------------------------------
-  function cssNumber(name, fallback) {
-    var raw = '';
-    try { raw = (getComputedStyle(hostEl).getPropertyValue(name) || '').trim(); } catch (e) { raw = ''; }
-    var value = parseFloat(raw);
-    return isFinite(value) ? value : fallback;
-  }
-  function cssMs(name, fallbackSeconds) {
-    return Math.round(cssNumber(name, fallbackSeconds) * 1000);
-  }
-  var T = {
-    hui:      cssMs('--mb-t-hui', 2.35),
-    huiStep:  cssMs('--mb-t-hui-step', 0.10),
-    huiRush:  cssMs('--mb-t-hui-rush', 2.86),
-    huiDur:   cssMs('--mb-t-hui-dur', 2.80),
-    blueRush: cssMs('--mb-t-blue-rush', 2.88),
-    blueDur:  cssMs('--mb-t-blue-dur', 2.85)
-  };
-
+  const canvas = hostEl.querySelector('#mb-canvas');
+  const c = canvas.getContext('2d');
+  if (!c) return;
   // ---- desktop window chrome -----------------------------------------------
   // Root attribute + the `html[data-mar-boot]` rule in boot.css let the
   // stylesheet drop DSH's own backgrounds while the overlay is up, so the window
@@ -106,15 +49,20 @@
   var chromeSent = null;
   function setChrome(visible) {
     if (chrome === null) {
-      var bridge = (typeof window !== 'undefined') ? window.dshDesktopBootChrome : null;
-      var boot = (typeof window !== 'undefined') ? window.dshDesktopBoot : null;
+      var bridge = typeof window !== 'undefined' ? window.dshDesktopBootChrome : null;
+      var boot = typeof window !== 'undefined' ? window.dshDesktopBoot : null;
       if (bridge && typeof bridge.chrome === 'function') chrome = bridge.chrome;
       else if (boot && typeof boot.chrome === 'function') chrome = boot.chrome;
       else chrome = false;
     }
     if (chrome === false) return;
     if (chromeSent === visible) return;
-    try { chrome(visible, 'theme'); chromeSent = visible; } catch (e) { chrome = false; }
+    try {
+      chrome(visible, 'theme');
+      chromeSent = visible;
+    } catch (e) {
+      chrome = false;
+    }
   }
 
   /**
@@ -159,12 +107,15 @@
   }
 
   function assertChrome(visible, who) {
-    if (chrome === null) setChrome(visible);   // resolves the bridge (and may send)
+    if (chrome === null) setChrome(visible); // resolves the bridge (and may send)
     if (chrome === false) return;
     try {
       chrome(visible, who || 'theme');
       chromeSent = visible;
-    } catch (e) { chrome = false; return; }
+    } catch (e) {
+      chrome = false;
+      return;
+    }
     /* Only the visible half needs the measurement re-run: the hidden half is a
      * pair of constants and re-measuring it can only paint the buttons back. */
     if (visible) pokeHead();
@@ -182,159 +133,399 @@
     assertChrome(true, 'theme');
     var delays = [400, 1200];
     for (var d = 0; d < delays.length; d++) {
-      restoreTimers.push(setTimeout(function () {
-        assertChrome(true, 'theme-restore');
-      }, delays[d]));
+      restoreTimers.push(
+        setTimeout(function () {
+          assertChrome(true, 'theme-restore');
+        }, delays[d]),
+      );
     }
   }
 
-  function later(fn, ms) {
-    var id = setTimeout(fn, ms);
-    timers.push(id);
-    return id;
+  const map = [
+    '           1111111111111111111111111111                 ',
+    '         111111011111111111111111111111111              ',
+    '          1111111110110111111111111111111111            ',
+    '         111111111111100000011111111111111111           ',
+    '         11111111111100000000111111111111111111111      ',
+    '        111111111111100000000111111111111111111111      ',
+    '        11111111111110000000001010111111111111111111    ',
+    '       1111111111111100000001111111111111111111111111   ',
+    '       11111111111111000000011111111111111111111111111  ',
+    '      111111111111111111111111111101111111111111111111  ',
+    '      1111100011111111111111111111111111110111111111111 ',
+    '      111110000111111111111111111111001111111111111111  ',
+    '      111100000111111100011111111111000011111111111     ',
+    '      111110000111110111111101111111000011111111111     ',
+    '     11111100001111110001111011101110000011111111111    ',
+    '     11111100001111100001110111101111000011111111111    ',
+    '     11111100001011100000100000000011100111111111 1     ',
+    '     111111000000011100000000111000111111111111         ',
+    '    111111000000000000001111011100111111111111          ',
+    '   11111111000000001111111111011111110011111111         ',
+    '   11111110010010111011111111111111110011111111         ',
+    '   11111111011011111111111111111111111000111111         ',
+    '  111111111111111111111111111111111111110111111         ',
+    '  111111111111111111111111111111111111111011111         ',
+    '     1111110111111111111111111111111111111001111        ',
+    '    1111111111111111111111111111111100001100111         ',
+    '    1111111111111111110111111111111000000110011         ',
+    '      11111111111111100011111111110000000111011         ',
+    '    1111111111111011100111111111110000000111111         ',
+    '    1111111111110000000111111011110000001111111         ',
+    '      11111111110000000111111111111000001111111         ',
+    '      111111111100000001111111111111000111111           ',
+    '        1111110000000001111111111111111111              ',
+    '        1111111100000011111111111111111111              ',
+    '          11111111111111111111111111111111              ',
+    '          111111111111111111111111111111                ',
+    '            11111111111111111111111111                  ',
+    '               11111111111111111111                     ',
+  ];
+  const assets = {};
+  for (const img of hostEl.querySelectorAll('img[data-asset]')) assets[img.dataset.asset] = img;
+  const blue = '#1013a4',
+    lime = '#c0fe04',
+    red = '#ff003c',
+    white = '#f6fcff';
+  function image(name, x, y, w, h) {
+    const img = assets[name];
+    if (img.complete && img.naturalWidth) c.drawImage(img, x - w / 2, y - h / 2, w, h);
   }
-
-  // ---- zoom engines --------------------------------------------------------
-  function makeEase(endScale, initialSpeed, power) {
-    return function (t) {
-      var p = initialSpeed * t + (1 - initialSpeed) * Math.pow(t, power);
-      return 1 + (endScale - 1) * p;
-    };
+  function rect(x, y, w, h, color) {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
   }
-  function rush(els, startMs, endScale, initialSpeed, power, durationMs) {
-    later(function () {
-      var t0 = performance.now();
-      for (var i = 0; i < els.length; i++) {
-        if (els[i]) els[i].classList.add('mb-rush');
+  // Expand diagonal dot clusters, then invert the screen and close the remaining holes.
+  const tiles = {};
+  function makeTiles() {
+    const phases = [
+      [71, 1],
+      [74, 3],
+      [78, 5],
+      [83, 7],
+      [86, 8],
+      [90, 8],
+      [95, 9],
+      [101, 10],
+      [104, 12],
+      [108, 11],
+      [114, 12],
+      [116, 13],
+      [120, 14],
+      [125, 15],
+    ];
+    for (const [frame, density] of phases) {
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 28;
+      const g = tile.getContext('2d');
+      const inverse = density > 8;
+      if (inverse) {
+        g.fillStyle = blue;
+        g.fillRect(0, 0, 28, 28);
+        g.globalCompositeOperation = 'destination-out';
       }
-      var ease = makeEase(endScale, initialSpeed, power);
-      function step(now) {
-        var t = Math.min((now - t0) / durationMs, 1);
-        var scale = ease(t);
-        for (var j = 0; j < els.length; j++) {
-          if (els[j]) els[j].style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+      g.fillStyle = blue;
+      for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 8; i++) {
+          if ((i + j) % 2) continue;
+          const rank = 4 * Math.floor(i / 4) + Math.max(i % 4, 7 - j);
+          if (rank >= (inverse ? 16 - density : density)) continue;
+          g.beginPath();
+          g.arc((inverse ? 7 - i : i) * 3.5 + 1.75, (inverse ? 7 - j : j) * 3.5 + 1.75, 2.05, 0, Math.PI * 2);
+          g.fill();
         }
-        if (t < 1) rafIds.push(requestAnimationFrame(step));
+      tiles[frame] = c.createPattern(tile, 'repeat');
+    }
+  }
+  function scaleAt(f, keys) {
+    for (let i = 1; i < keys.length; i++) {
+      const [a, x] = keys[i - 1],
+        [b, y] = keys[i];
+      if (f <= b) return x + (y - x) * Math.max(0, (f - a) / (b - a));
+    }
+    return keys.at(-1)[1];
+  }
+  function last(f, keys) {
+    return keys.findLast(([t]) => f >= t)?.[1] ?? 0;
+  }
+  const zoom = [
+    [71, 0.981],
+    [120, 0.982],
+    [155, 0.987],
+    [210, 1],
+    [230, 1.011],
+    [240, 1.025],
+    [250, 1.046],
+    [260, 1.076],
+    [270, 1.105],
+    [280, 1.16],
+    [290, 1.23],
+    [295, 1.285],
+    [300, 1.36],
+    [305, 1.45],
+    [308, 1.55],
+    [311, 1.64],
+    [312, 1.74],
+    [314, 1.85],
+    [317, 2.02],
+    [318, 2.14],
+    [319, 2.14],
+    [320, 2.65],
+    [322, 2.65],
+  ];
+  function track(f) {
+    const s = scaleAt(f, zoom);
+    c.translate(960, 540);
+    c.scale(s, s);
+  }
+  // Contiguous runs form the two complementary pixel masks.
+  const blocks = [[], []];
+  map.forEach((row, j) => {
+    for (const m of row.matchAll(/0+|1+/g)) blocks[+m[0][0]].push([m.index * 28, j * 28, m[0].length * 28, 28]);
+  });
+  function field(f) {
+    c.save();
+    track(f);
+    c.scale(28.36 / 28, 28.36 / 28);
+    c.translate(5.6 - 28 * 28, 1.4 - 19 * 28);
+    if (f < 71) {
+      c.globalAlpha = last(f, [
+        [50, 0.72],
+        [53, 0.29],
+        [54, 0],
+        [56, 0.39],
+        [60, 0],
+        [62, 0.16],
+        [65, 1],
+        [66, 0.38],
+        [68, 1],
+      ]);
+      c.beginPath();
+      for (const r of blocks[0]) c.rect(...r);
+      c.clip();
+      rect(0, 0, 1568, 1064, '#182356');
+      for (let i = 0; i < 1064; i += 4)
+        rect(0, i, 1568, 2, 'rgba(0,0,0,' + (0.12 + 0.11 * Math.sin(i * 0.42)) + ')');
+    } else {
+      c.fillStyle = f < 130 ? tiles[Object.keys(tiles).findLast((t) => t <= f)] : blue;
+      for (const r of blocks[1]) c.fillRect(...r);
+    }
+    c.restore();
+  }
+  function marking(x, y) {
+    c.save();
+    c.translate(x, y);
+    rect(0, 0, 30, 30, lime);
+    c.strokeStyle = 'black';
+    c.lineWidth = 2.5;
+    c.stroke(new Path2D('M6 6L24 24M6 24L24 6'));
+    c.fillStyle = lime;
+    c.fill(new Path2D('M37 17L61 0V35ZM37 53L61 36V70Z'));
+    c.font = 'bold 7px monospace';
+    c.fillText('▰ ▀', 10, 38);
+    c.fillText('INV', 13, 53);
+    c.fillText('CNTRL', 6, 61);
+    c.fillRect(0, 69, 2, 2);
+    c.fillRect(28, 69, 2, 2);
+    c.translate(76, 69);
+    c.rotate(-Math.PI / 2);
+    c.font = '13px Maratype';
+    c.fillText('R-04 //', 0, 0);
+    c.restore();
+  }
+  function details(f) {
+    c.save();
+    track(f);
+    c.translate(-960, -540);
+    if (f >= 116) image('pattern', 1269, 163, 155, 93);
+    if (f >= 121) {
+      c.fillStyle = white;
+      c.beginPath();
+      for (const [x, y, n] of [
+        [801, 284, 3],
+        [1167, 605, 5],
+      ])
+        for (let i = 0; i < 4; i++)
+          for (let j = 0; j < n; j++) {
+            c.moveTo(x + i * 24.4 + 3.3, y + j * 24.4);
+            c.arc(x + i * 24.4, y + j * 24.4, 3.3, 0, 7);
+          }
+      c.fill();
+    }
+    if (f >= 126) {
+      for (let i = 0; i < 4; i++) rect(1312 + i * 10, 718 - i * 10, 10, 10, red);
+      c.fillStyle = red;
+      c.font = 'bold 19px monospace';
+      c.fillText('8', 514, 343);
+      c.fillText('8', 1321, 371);
+      c.font = '14px monospace';
+      for (const [x, y] of [
+        [796, 236],
+        [1288, 786],
+        [1178, 815],
+        [646, 878],
+      ])
+        c.fillText('⇦⇨', x, y);
+    }
+    if (f >= 128)
+      for (const [x, y, t] of [
+        [451, 412, 143],
+        [1136, 485, 155],
+        [1278, 458, 146],
+        [785, 897, 149],
+        [1236, 939, 154],
+      ]) {
+        if (f >= t || (f < 132 && t === 146)) {
+          c.globalAlpha = f < t + 6 ? 0.48 : 1;
+          image('icon', x, y, 35, 35);
+          c.globalAlpha = 1;
+        }
       }
-      rafIds.push(requestAnimationFrame(step));
-    }, startMs);
-  }
-
-  // All five frames start zooming at the SAME instant, each carrying its own end
-  // scale. The standalone does `[1..5].forEach(... run(..., 2860, ...))`, i.e. it
-  // does not stagger the zoom at all -- only the hard-cut appearance is
-  // staggered (2.35s .. 2.75s, via the CSS delays). Staggering the zoom as well
-  // (which this used to do, one frame every 220ms from 1.28s) turns the five
-  // nested frames into a visible cascade instead of one simultaneous flare.
-  if (!window.__mbSplashHost) {
-    for (var n = 0; n < HUI.length; n++) {
-      var order = HUI[n];
-      var endScale = HUI_END_SCALE * (1 + (5 - order) * HUI_LAYER_STEP);
-      rush([q('.mb-hui-' + order)], T.huiRush, endScale, HUI_SPEED, HUI_POWER, T.huiDur);
+    if (f >= 149) {
+      c.globalAlpha = last(f, [
+        [149, 0.1],
+        [153, 1],
+        [159, 0.38],
+        [168, 0.78],
+        [174, 0.48],
+        [185, 1],
+      ]);
+      image('pm1829', 683, 188, 150, 139);
+      c.globalAlpha = 1;
     }
-    // Both blue elements start together at 2.88s. The tile's opacity fade-in is
-    // its own CSS animation at 3.06s; only its transform is driven from here.
-    rush([q('.mb-logo-blue')], T.blueRush, 40, BLUE_SPEED, BLUE_POWER, T.blueDur);
-    rush([q('.mb-logo-blue-bg')], T.blueRush, 40, BLUE_SPEED, BLUE_POWER, T.blueDur);
-  }
-
-  // ---- orchestration: intro -> flat blue -> handover to marathon ------------
-  var solidBg = q('#mb-solid-bg');
-  var logoBlueBg = q('.mb-logo-blue-bg');
-  var logoTop = q('.mb-logo-top');
-  var caption = q('.mb-caption');
-  var boot = q('#mb-boot');
-
-  // The blue plate is fully covering once the slowest zoom has landed
-  // (2.88s + 2.85s = 5.73s, the standalone's SOLID_COVER_AT).
-  var COVER_AT = T.blueRush + T.blueDur;
-
-  function stop() {
-    for (var i = 0; i < rafIds.length; i++) cancelAnimationFrame(rafIds[i]);
-    rafIds = [];
-    for (var j = 0; j < timers.length; j++) clearTimeout(timers[j]);
-    timers = [];
-  }
-
-  // 1) the zoom has covered the window: make the plate opaque and drop the
-  //    scaling blue tile underneath it (blue on blue, so no discontinuity).
-  //    This is also where the page stops being see-through: from here on the
-  //    opaque #mb-solid-bg (then the marathon canvas, which paints the same
-  //    blue) covers the window, so the theme's own field canvas and DSH's page
-  //    plates can come back underneath without anything popping. Releasing the
-  //    attribute this early is deliberate -- holding it until teardown would
-  //    make the dot field reappear only after the overlay had already faded,
-  //    i.e. as a visible flash on an otherwise settled screen.
-  if (window.__mbSplashHost) {
-    if (solidBg) solidBg.style.opacity = '1';
-    if (logoBlueBg) logoBlueBg.style.display = 'none';
-  }
-  later(function () {
-    if (solidBg) solidBg.style.opacity = '1';
-    if (logoBlueBg) logoBlueBg.style.display = 'none';
-    forceTransparent(false);
-    if (window.__mbSplashOnly) {
-      try { document.title = '__MAR_SPLASH_HANDOVER__'; } catch (e) {}
+    if (f >= 158) {
+      marking(613, 317);
+      if (f >= 163) {
+        c.globalAlpha = f < 172 ? 0.55 : 1;
+        marking(529, 824);
+        marking(1534, 525);
+        c.globalAlpha = 1;
+      }
     }
-  }, COVER_AT);
-
-  // 2) the flat plate holds for a beat, then the green marks fade off it.
-  //
-  // 2026-09-26 — the fade is declared `!important` because the two marks are
-  // the only intro elements that could ever grow a CSS animation of their own
-  // (they have none today, deliberately: the standalone shows them from frame 0),
-  // and a finished animation's forwards fill sits above every normal author
-  // declaration *including inline styles*. Important inline declarations are the
-  // one thing that outranks an animation, so this stays correct either way.
-  function fadeOut(el) {
-    if (!el) return;
-    el.style.transition = 'opacity ' + LOGO_FADE_MS + 'ms ease';
-    try { el.style.setProperty('opacity', '0', 'important'); }
-    catch (e) { el.style.opacity = '0'; }
+    if (f >= 173) image('label', 869, 881, 64, 115);
+    c.restore();
   }
-  later(function () {
-    fadeOut(logoTop);
-    fadeOut(caption);
-  }, COVER_AT + HOLD_MS);
-
-  // 3) marks gone: reveal the marathon stage (its first canvas frame paints the
-  //    same blue), then release the desktop chrome when the whole boot ends.
-  later(function () {
-    if (boot) boot.style.opacity = '1';
-    if (typeof window.__mbMarathon.start === 'function') {
-      window.__mbMarathon.start();
-    } else if (typeof window.__mbBootDone === 'function') {
-      window.__mbBootDone();
+  // Each outline has its own camera depth. Values are half-widths at 480px.
+  const outlines = [
+    [90, 194, 196, 199, 202, 210, 217, 231, 249, 275, 320, 410, 540, 800],
+    [92, 142, 144, 145, 147, 151, 155, 162, 175, 189, 218, 265, 310, 390],
+    [95, 112, 113, 114, 115, 118, 120, 124, 132, 140, 155, 190, 210, 246, 295],
+    [98, 93, 93, 94, 95, 97, 98, 101, 106, 111, 120, 140, 151, 176, 203, 237, 278],
+    [92, 79, 80, 80, 81, 82, 83, 85, 89, 92, 98, 111, 118, 132, 147, 171, 190, 216, 255],
+  ];
+  const times = [98, 150, 180, 210, 230, 240, 250, 260, 270, 280, 290, 295, 300, 305, 308, 311, 312, 314];
+  function frames(f) {
+    for (const [start, ...widths] of outlines) {
+      if (f < start) continue;
+      const w =
+          4 *
+          scaleAt(
+            f,
+            widths.map((v, i) => [times[i], v]),
+          ),
+        h = w * 0.453;
+      if (w > 970) continue;
+      c.strokeStyle = '#48ff3e';
+      c.lineWidth = 3.6;
+      c.strokeRect(960 - w, 540 - h, 2 * w, 2 * h);
     }
-  }, COVER_AT + HOLD_MS + LOGO_FADE_MS);
+  }
+  function brand(f) {
+    c.save();
+    c.globalAlpha = last(f, [
+      [0, 1],
+      [450, 0.9],
+      [452, 0.67],
+      [455, 0.39],
+      [456, 0.14],
+      [458, 0],
+    ]);
+    c.shadowColor = '#0009';
+    c.shadowBlur = 8;
+    image('logo', 960, 486, 115, 115);
+    c.fillStyle = '#c0fd04';
+    c.textAlign = 'center';
+    c.font = '44px Maratype';
+    c.textBaseline = 'middle';
+    c.fillText('deepseek Harness', 960, 561);
+    c.font = '16px Maratype';
+    c.letterSpacing = '10px';
+    c.fillText('Into the Unknown', 965, 600);
+    c.restore();
+  }
 
-  // ---- lifecycle hooks -----------------------------------------------------
-  // Called by host buildBoot() before the payload runs: hide the window buttons,
-  // make the page transparent, and never leave either stuck.
+  let raf = 0,
+    lastFrame = -1,
+    handed = false,
+    stopped = false;
+  const startTime = performance.now();
+  function draw(f) {
+    if (f >= 458) {
+      if (window.__mbMarathon) window.__mbMarathon.start(startTime);
+      else if (window.__mbBootDone) window.__mbBootDone();
+      return;
+    }
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    if (f >= 323 || window.__mbSplashHost) {
+      rect(
+        0,
+        0,
+        1920,
+        1080,
+        last(f, [
+          [0, blue],
+          [450, '#100f83'],
+          [455, '#17148b'],
+          [456, '#1b17a0'],
+        ]),
+      );
+    }
+    // Keep the whale and the HUD undistorted on non-16:9 windows.
+    c.save();
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight) / (1920 / 1080);
+    c.translate(960, 540);
+    c.scale(Math.min(1, 1 / aspect), Math.min(1, aspect));
+    c.translate(-960, -540);
+    if (!window.__mbSplashHost && f >= 50 && f <= 322) {
+      field(f);
+      details(f);
+      frames(f);
+    }
+    brand(f);
+    c.restore();
+  }
+  function advance() {
+    if (stopped) return;
+    const f = Math.floor((performance.now() - startTime) * 0.06);
+    if (f !== lastFrame) {
+      draw(f);
+      lastFrame = f;
+    }
+    if (!handed && f >= 323) {
+      handed = true;
+      forceTransparent(false);
+      if (window.__mbSplashOnly) {
+        document.title = '__MAR_SPLASH_HANDOVER__';
+        return;
+      }
+    }
+    if (f < 458) raf = requestAnimationFrame(advance);
+  }
   window.__mbIntroStart = function () {
-    forceTransparent(true);
-    setChrome(false);
+    if (!handed) {
+      forceTransparent(true);
+      setChrome(false);
+    }
   };
-  // Called by host teardown (normal end, watchdog, or plugin dispose).
   window.__mbIntroStop = function () {
-    stop();
+    stopped = true;
+    cancelAnimationFrame(raf);
     forceTransparent(false);
-    // Not `setChrome(true)`: the restore has to survive the shell's own queued
-    // paints and its stale measurement. See assertChrome above.
     assertRestoreSteps();
+    window.__mbIntroStart = null;
+    window.__mbIntroStop = null;
   };
-
-  // 2026-09-26 — announce ourselves. The host used to call __mbIntroStart()
-  // *before* appending this script (it appends the marathon engine, calls the
-  // hook, then appends the intro), so the hook did not exist yet, the call was
-  // an undefined-guarded no-op, and neither half of the desktop contract ever
-  // happened: html/body/#root kept DSH's opaque background (so the transparent
-  // window showed nothing) and the native caption buttons stayed visible for the
-  // whole animation.
-  //
-  // Running it at the end of this IIFE is still inside the same synchronous task
-  // as mounting the overlay — classic scripts execute on append — so no frame is
-  // painted in between and the very first one is already transparent. Both steps
-  // are idempotent, so the host may keep calling the hook.
   window.__mbIntroStart();
+  if (!window.__mbSplashHost) makeTiles();
+  raf = requestAnimationFrame(advance);
 })();
