@@ -43,6 +43,8 @@ window.__ModuleLoader__.load({
     // overlay then simply never mounts, and the trigger it would have served
     // stays inert.
     var DONE_PAYLOAD = /*__DONE_PAYLOAD__*/ null;
+    var mountQuota = /*__QUOTA_ENGINE__*/ null;
+    var watchQuota = /*__QUOTA_WATCH__*/ null;
 
     // Running-strip payload (运行动画): the compact canvas engine that plays in
     // the native [data-chat-running] row above the composer. Same build-time
@@ -1237,6 +1239,9 @@ window.__ModuleLoader__.load({
         '.mar-set-row button:focus-visible{outline:1px solid var(--mar-accent);outline-offset:2px;}',
         '.mar-set-note{min-height:14px;margin:-4px 0 6px;padding-left:124px;}',
         '.mar-set-note span{font-size:11px;line-height:14px;opacity:.72;}',
+        '.mar-quota-choices{flex-wrap:wrap;}',
+        '.mar-quota-choices .mar-seg{flex:0 1 auto;flex-wrap:wrap;}',
+        '.mar-quota-choices button{white-space:nowrap;}',
         '/* 启动动画修复（2026-12-17）：设置页最末尾的重装入口。壳补丁在 */',
         '/* app.asar 里，DSH 每次更新都会把它换回原版；这个按钮让用户不必 */',
         '/* 找终端，直接让宿主重新运行 shell-patch。 */',
@@ -3292,6 +3297,39 @@ if (!window.__mbDone) {
       }
       function stopDone() { if (doneCleanup) doneCleanup(); }
 
+      var quotaKey = 'mar.quota.v1';
+      var quotaState = { on: true, variant: 'quota' };
+      try {
+        var savedQuota = JSON.parse(window.localStorage.getItem(quotaKey));
+        if (savedQuota) {
+          quotaState.on = savedQuota.on !== false;
+          if (savedQuota.variant === 'neural') quotaState.variant = 'neural';
+        }
+      } catch (e) {}
+      function saveQuota() {
+        try { window.localStorage.setItem(quotaKey, JSON.stringify(quotaState)); } catch (e) {}
+        syncPanes();
+      }
+      var quotaCleanup = null;
+      function playQuota() {
+        if (!mountQuota || quotaCleanup) return;
+        stopDone();
+        try {
+          quotaCleanup = mountQuota(quotaState.variant, marDoneReduced(), function () {
+            quotaCleanup = null;
+          });
+        } catch (err) {
+          console.warn('[theme-mls] 额度耗尽动画不可用', err);
+        }
+      }
+      var quotaWatcher = watchQuota && watchQuota(function (id) {
+        if (id === doneCurrentId() && donePending) {
+          clearTimeout(donePending);
+          donePending = null;
+        }
+        if (quotaState.on) playQuota();
+      });
+
       var doneSessions = null;
       var donePrev = {};        // sessionId -> 上一次读到的 running（列表快照）
       var doneUnsub = null;
@@ -3557,6 +3595,7 @@ function doneNote(why) {
       //   — 收尾节点— turn-error
 //   — 倒数第一— assistant 节点— interrupted— 已停— 标记的来源）
 function doneTurnBad(sessionId) {
+        if (quotaWatcher && quotaWatcher.failed(sessionId)) return true;
         if (!sessionId) return false;
         if (doneStopped[sessionId]) return true;
         var face = doneFaceOf(sessionId);
@@ -3654,6 +3693,7 @@ function doneSchedule(why) {
         if (donePending) return;
         donePending = setTimeout(function () {
           donePending = null;
+          if (quotaCleanup) return;
           if (!doneEnabled()) { doneNote('开关已关闭'); return; }
           // 拿不到会话 id（这个构建没有 sessions.list）时 DOM 判据照样播，
           // 只跳过那些需要 id 的复查
@@ -3681,6 +3721,7 @@ function doneSchedule(why) {
         // 这里原先有一份独立副本，于是即便 doneCurrentId() 修好了，列表这条判据照样
         // 因为 current 恒为 null 而把下降沿全部跳过 —— 动画还是播不出来。
         var current = doneCurrentId();
+        if (quotaWatcher) quotaWatcher.sync(doneSessions, snap, current);
         // 正在显示的会话：— 备好"用户按了停止"的监听（幂等，按实例记）
         //                 — 把会话面订阅指到它（"刚结束一— 的主判据
 if (current) {
@@ -5125,6 +5166,18 @@ try {
             '<div class="mar-set-row mar-set-done mar-set-note"><span id="mar-done-state"></span></div>' +
           '</div>' +
           '<div class="mar-set-group">' +
+            '<div class="mar-set-head">额度耗尽动画</div>' +
+            '<div class="mar-set-row mar-set-switch"><label for="mar-quota">自动触发</label>' +
+            '<input type="checkbox" class="mar-switch" id="mar-quota">' +
+            '<span class="mar-val" data-val="quota"></span></div>' +
+            '<div class="mar-set-row mar-quota-choices"><label>动画版本</label>' +
+            '<div class="mar-seg" role="radiogroup" aria-label="额度耗尽动画版本">' +
+            '<button type="button" role="radio" data-quota="neural">神经突破</button>' +
+            '<button type="button" role="radio" data-quota="quota">额度耗尽</button></div>' +
+            '<button type="button" id="mar-quota-play">预览</button></div>' +
+            '<div class="mar-set-row mar-set-note"><span>点击画面或按 Esc 返回。</span></div>' +
+          '</div>' +
+          '<div class="mar-set-group">' +
             '<div class="mar-set-head">每轮 Token 结算</div>' +
             '<div class="mar-set-row mar-set-switch"><label for="mar-billing">启用</label>' +
             '<input type="checkbox" class="mar-switch" id="mar-billing">' +
@@ -5149,6 +5202,20 @@ try {
         var doneFinishIn = pane.querySelector('#mar-done-finish');
         var doneTextIn = pane.querySelector('#mar-done-text');
         var donePlay = pane.querySelector('#mar-done-play');
+        var quotaIn = pane.querySelector('#mar-quota');
+        if (quotaIn) quotaIn.addEventListener('change', function () {
+          quotaState.on = quotaIn.checked;
+          saveQuota();
+        });
+        var quotaButtons = pane.querySelectorAll('button[data-quota]');
+        for (var qi = 0; qi < quotaButtons.length; qi++) {
+          quotaButtons[qi].addEventListener('click', function () {
+            quotaState.variant = this.getAttribute('data-quota');
+            saveQuota();
+          });
+        }
+        var quotaPlay = pane.querySelector('#mar-quota-play');
+        if (quotaPlay) quotaPlay.addEventListener('click', playQuota);
         var doneNoteEl = pane.querySelector('#mar-done-note');
         var bootIn = pane.querySelector('#mar-boot');
         var runIn = pane.querySelector('#mar-run');
@@ -5529,7 +5596,7 @@ var head =
         //   选中态跟的是 PREFERENCE（light | dark | system），不是解析后的
         //   scheme：跟随系统时唯一选中的永远是「跟随系统」，哪怕它此刻解析成
         //   深色 —— 与通用设置那三格显示的规则完全一致。
-        var btns = pane.querySelectorAll('.mar-seg button');
+        var btns = pane.querySelectorAll('.mar-seg button[data-pair]');
         for (var i = 0; i < btns.length; i++) {
           var on = btns[i].getAttribute('data-pair') === BG_STATE.pref;
           btns[i].setAttribute('aria-checked', on ? 'true' : 'false');
@@ -5547,6 +5614,12 @@ var head =
         // 每轮 Token 结算：自己一个开关（与背景层互不影响）
         var billIn = pane.querySelector('#mar-billing');
         if (billIn) billIn.checked = billingEnabled();
+        var quotaIn = pane.querySelector('#mar-quota');
+        if (quotaIn) quotaIn.checked = quotaState.on;
+        var choices = pane.querySelectorAll('button[data-quota]');
+        for (var q = 0; q < choices.length; q++) {
+          choices[q].setAttribute('aria-checked', String(choices[q].getAttribute('data-quota') === quotaState.variant));
+        }
         // 任务完成动画：两段开关 + 文案（与背景动画互不影响）
         var doneSweepIn = pane.querySelector('#mar-done-sweep');
         if (doneSweepIn) doneSweepIn.checked = doneSweep();
@@ -5605,6 +5678,7 @@ var head =
         if (sceneStateEl) sceneStateEl.textContent = sceneNoteText();
         var vals = {
           billing: billingEnabled() ? '开' : '关',
+          quota: quotaState.on ? '开' : '关',
           doneSweep: doneSweep() ? '开' : '关',
           doneFinish: doneFinishOn() ? '开' : '关',
           boot: bootEnabled() ? '开' : '关',
@@ -6478,6 +6552,9 @@ var head =
         } catch (e) { boardObserver = null; }
       }
 
+      // A hot reload with Settings already open builds the whole pane on this first sweep.
+      var BILLING_STORE_KEY = 'mar.billing.v1';
+      var BILLING_STATE = billingLoad();
       // both reveals ride the same tick — one timer for the whole theme
       sweepSettingsPanel();
       // The MutationObserver can only be installed once _settingsArea exists,
@@ -6525,7 +6602,6 @@ var BILLING_ENDPOINT = '/dsh-mls-billing/state';
       var BILLING_POLL_MS = 2000;
       // 会话匹配已经是**精确的**（见 billingDisplayedSessionId），所以这里只剩"别翻太旧"。
       var BILLING_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
-      var BILLING_STORE_KEY = 'mar.billing.v1';
       //  2026-11-27（用户）："既然官方给了，我们直接用官方的…内容可以改为官方的缓存命中、
       //  未缓存输入、缓存读取、缓存写入、输出(token)，然后加上本次费用（含峰谷计价）"。
       //  数字本来就是官方 `assistant/message.data.usage`（@deepseek-ai/dsh-llm 的
@@ -6567,7 +6643,6 @@ function billingLoad() {
           }
         } catch (e) {}
       }
-      var BILLING_STATE = billingLoad();
       function billingEnabled() { return BILLING_STATE.on !== false; }
 
       // 「客户端当前显示的那个会话」是哪个？
@@ -6929,6 +7004,8 @@ attachDone();
       // in-memory reference, which covers the paths where a reference was lost.
       return function dispose() {
         var steps = [
+          function () { if (quotaWatcher) quotaWatcher.dispose(); },
+          function () { if (quotaCleanup) quotaCleanup(); },
           function () { if (bootCleanup) bootCleanup(); },
           function () { if (typeof window !== 'undefined') window.__mbBootDone = null; },
           // per-turn token settlement: 停掉轮询、摘掉所有纸条、丢掉缓存的快照

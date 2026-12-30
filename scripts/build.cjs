@@ -353,6 +353,12 @@ let out = tpl.split('__MARATYPE_BASE64__').join(fontB64);
 out = out.split(versionMarker).join(pluginVersion);
 out = out.split(marker).join(payloadJson);
 out = out.split(doneMarker).join(doneJson);
+// Inline function expressions so the quota overlay needs no eval or dynamic script tags.
+for (const part of ['watch', 'engine']) {
+  const token = '/*__QUOTA_' + part.toUpperCase() + '__*/ null';
+  if (!out.includes(token)) throw new Error('Missing quota marker ' + token);
+  out = out.replace(token, () => '(\n' + read('src/quota/' + part + '.js').trim() + '\n)');
+}
 out = out.split(runMarker).join(runJson);
 out = out.split(dotMarker).join(dotJson);
 out = out.split(sceneMarker).join(sceneJson);
